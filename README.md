@@ -1,4 +1,4 @@
-# GuitarCoverLab v0.3
+# GuitarCoverLab v0.3.1
 
 双击「启动 GuitarCoverLab.cmd」，在 Chrome 或 Edge 打开 http://127.0.0.1:8765/ 。保留打开的服务窗口。只监听本机。若服务已启动，启动器会打开已有页面。
 
