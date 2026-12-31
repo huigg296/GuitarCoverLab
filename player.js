@@ -4,7 +4,7 @@ let ctx,node,song,token=0,ready=false,loaded=false,play=false,pos=0,N=0,A=null,B
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)), sec=44100,fmt=n=>{let t=Math.floor(n/4410);return String(Math.floor(t/600)).padStart(2,'0')+':'+String(Math.floor(t/10)%60).padStart(2,'0')+'.'+t%10}
 function message(t){clearTimeout(toast);$('msg').textContent=t;$('msg').hidden=!t;if(t)toast=setTimeout(()=>message(''),5500)}
 async function api(path,body,headers={}){
- let res=await fetch('/'+path,body===undefined?{}:{method:'POST',headers:{'X-CoverLab':'1',...headers},body})
+ let res=await fetch('/'+path,body===undefined?{}:{method:'POST',headers:{'X-GuitarCoverLab':'1',...headers},body})
  if(!res.ok)throw Error((await res.json().catch(()=>({}))).error||'无法连接本地服务')
  return res.json()
 }
@@ -216,7 +216,7 @@ function persist(exit=false){
  const value=JSON.stringify({...snapshot(),pos,parts})
  if(value===prevSave)return
  prevSave=value
- fetch('/'+song.id+'/state',{method:'POST',headers:{'X-CoverLab':'1'},body:value,keepalive:exit&&value.length<18000}).then(r=>{if(!r.ok)throw Error()}).catch(()=>{prevSave='';message('保存状态失败')})
+ fetch('/'+song.id+'/state',{method:'POST',headers:{'X-GuitarCoverLab':'1'},body:value,keepalive:exit&&value.length<18000}).then(r=>{if(!r.ok)throw Error()}).catch(()=>{prevSave='';message('保存状态失败')})
 }
 function apply(d,clip=false){
  restore({...defaults,...d.controls})
@@ -334,7 +334,7 @@ $('download').onclick=async()=>{
  const name=song.title,full=$('range').selectedIndex
  const body={start:full?0:A,end:full?N:B,speed:$('tempoOut').selectedIndex?num('speed')/100:1,channel:$('channel').value,levels:[levels,[0,0,1,1,1,1,1],[1,0,0,0,0,0,0]][$('format').selectedIndex]}
  $('save').close();message('正在导出…')
- const res=await fetch('/'+song.id+'/export',{method:'POST',headers:{'X-CoverLab':'1'},body:JSON.stringify(body)})
+ const res=await fetch('/'+song.id+'/export',{method:'POST',headers:{'X-GuitarCoverLab':'1'},body:JSON.stringify(body)})
  if(!res.ok)throw Error('导出失败')
  downloadBlob(await res.blob(),name+'-'+body.channel+'-'+body.speed+'x.wav');message('已生成 WAV')
 }

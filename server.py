@@ -82,7 +82,7 @@ class Handler(BaseHTTPRequestHandler):
     def handle_req(self):
         if self.headers.get('Host')!=URL[7:] or self.headers.get('Origin',URL)!=URL:return self.send_error(403)
         post=self.command=='POST'
-        if post and self.headers.get('X-CoverLab')!='1':return self.send_error(403)
+        if post and self.headers.get('X-GuitarCoverLab')!='1':return self.send_error(403)
         url=self.path.split('?')[0]
         if url=='/upload' and post:return self.reply(upload(self))
         if url=='/library':
@@ -135,6 +135,6 @@ if __name__=='__main__':
         with urllib.request.urlopen(URL+'/library',timeout=3) as r:
             if not isinstance(json.load(r),list):raise
         webbrowser.open(URL);sys.exit()
-    print('CoverLab v0.2',URL,flush=True)
+    print('GuitarCoverLab v0.2',URL,flush=True)
     if '--silent' not in sys.argv:webbrowser.open(URL)
     server.serve_forever()
