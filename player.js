@@ -1,3 +1,4 @@
+import {audioBuffer,reconcile,clearAudio} from './audio-cache.js'
 import {inputs,button,entry,downloadBlob,capture,restore} from './session.js'
 const $=id=>document.getElementById(id), canvas=$('wave'), keys=['Original','Guitar','Vocals','Bass','Drums','Piano','Other'],labels=['原曲','吉他','人声','贝斯','鼓组','钢琴','其他'],colors=['#95dcca','#158769','#bd6e58','#8473bf','#5189b4','#c99543','#829387']
 let ctx,node,song,token=0,ready=false,loaded=false,play=false,pos=0,N=0,A=null,B=null,loop=false,zoom=1,left=0,mode=0,peaks=[],mix=[],drag=null,timer,toast
@@ -96,11 +97,7 @@ async function pcm(k,id){
  const signal=downloads.signal
  let buf
  try{
-  const res=await fetch('/'+song.id+'/'+keys[k]+'.wav',{signal})
- if(!res.ok)throw Error('音轨读取失败')
-  const bytes=await res.arrayBuffer()
-  if(id!==token)return
-  buf=await ctx.decodeAudioData(bytes)
+  buf=await audioBuffer(ctx,song,keys[k],signal)
  }catch(err){
   if(signal.aborted)return
   throw err
@@ -127,6 +124,7 @@ async function check(id){
  let d=await api(song.id+'/status');if(id!==token)return
  const b=$('split');b.disabled=true
  if(d.status==='ready'){
+ song.versions=d.versions
  try{
   if(!guitarLoaded){
    b.textContent='正在加载吉他…'
@@ -390,8 +388,16 @@ $('download').onclick=async()=>{
  if(!res.ok)throw Error('导出失败')
  downloadBlob(await res.blob(),name+'-'+body.channel+'-'+body.speed+'x.wav');message('已生成 WAV')
 }
+function footprint(bytes){
+ $('footprint').textContent='此浏览器 · '+(bytes/1024**2).toFixed(1)+' MiB / 2 GiB'
+}
+$('purge').onclick=async()=>{
+ if(!confirm('只清空此浏览器下载的音频副本？服务器曲库、收藏和分析记录会保留。'))return
+ try{footprint(await clearAudio())}catch{message('无法访问浏览器缓存')}
+}
 $('history').onclick=async()=>{
  const songs=await api('library')
+ reconcile(songs).then(footprint).catch(()=>{$('footprint').textContent='此浏览器缓存不可用'})
  function refresh(){
   $('list').replaceChildren()
   for(let d of songs.filter(d=>d.title.toLowerCase().includes($('search').value.toLowerCase()))){
@@ -401,6 +407,8 @@ $('history').onclick=async()=>{
    button(e,'删除',async()=>{if(!confirm('移除「'+d.title+'」的全部本地缓存及片段？源文件保留。'))return
     if(d.id===song?.id){toggle(false);active=false}
     try{await api(d.id+'/remove',JSON.stringify({id:d.id}))}catch(err){active=true;throw err}
+    if(d.id===song?.id)downloads?.abort()
+    await clearAudio(d.id).then(footprint).catch(()=>{})
     if(d.id===song?.id)location.reload();else{songs.splice(songs.indexOf(d),1);refresh()}
    })
   }
@@ -412,6 +420,7 @@ window.addEventListener('pagehide',()=>persist(true))
 
 
 const library=await api('library')
+reconcile(library).catch(()=>{})
 
 
 

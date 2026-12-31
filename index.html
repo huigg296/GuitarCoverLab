@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GuitarCoverLab · 吉他练习室</title><link rel="stylesheet" href="/style.css">
-<header><nav><b class="logo"><i>▮</i> GuitarCoverLab</b><small>v0.3.1</small><span class="spacer"></span><button id="history">曲库</button><button id="open">＋ 导入歌曲</button></nav></header>
+<header><nav><b class="logo"><i>▮</i> GuitarCoverLab</b><small>v0.3.2</small><span class="spacer"></span><button id="history">曲库</button><button id="open">＋ 导入歌曲</button></nav></header>
 <main>
 <input type="file" hidden id="file" accept="audio/*,.flac,.m4a,.wav,.mp3">
 <section id="empty"><div class="disc"></div><h1>拖入一首歌，开始练琴</h1><p>FLAC · WAV · MP3 · M4A　音频仅在本机处理</p><button class="green" id="choose">选择音频文件</button></section>
@@ -44,6 +44,6 @@
 <small>点击分析或发送后，Codex 可联网读取选区内的原曲、吉他左右声道、鼓和贝斯，以及本段最近四轮问答。使用当前账号额度。</small>
 </section><section id="parts"  hidden></section><section id="tracks"></section>
 <footer>空格　播放 / 暂停　　 G　原曲 / 吉他　　 L　循环　　 ← →　跳转 3 秒　　 A / B　设置端点</footer></div></main>
-<dialog id="lib"><button id="close">✕</button><h2>本地曲库</h2><input id="search" placeholder="搜索歌曲"><div id="list"></div></dialog><dialog id="edit"><form id="editForm"><h2>练习片段</h2><input id="partTitle" placeholder="片段名称" maxlength="80" required><textarea id="memo" placeholder="练习备注"></textarea><label><input id="update" type="checkbox"> 使用当前选区和练习设置</label><button type="button" onclick="this.closest('dialog').close()">取消</button><button class="green">保存</button></form></dialog>
+<dialog id="lib"><button id="close">✕</button><h2>本地曲库</h2><p><small id="footprint"></small> <button id="purge">清空浏览器音频缓存</button></p><input id="search" placeholder="搜索歌曲"><div id="list"></div></dialog><dialog id="edit"><form id="editForm"><h2>练习片段</h2><input id="partTitle" placeholder="片段名称" maxlength="80" required><textarea id="memo" placeholder="练习备注"></textarea><label><input id="update" type="checkbox"> 使用当前选区和练习设置</label><button type="button" onclick="this.closest('dialog').close()">取消</button><button class="green">保存</button></form></dialog>
 <dialog id="save"><h2>导出 WAV</h2><p>44.1 kHz · 32 位浮点 · 含当前声道，不含节拍器</p><select id="range"><option>选区</option><option>全曲</option></select><select id="format"><option>当前监听混音</option><option>去吉他</option><option>原曲</option></select><select id="tempoOut"><option>原速</option><option>练习速度</option></select><p><button onclick="this.closest('dialog').close()">取消</button><button class="green" id="download">导出</button></p></dialog><div id="drop" hidden>松开以导入歌曲</div><div id="msg" hidden></div>
 <script type="module" src="/player.js"></script></html>

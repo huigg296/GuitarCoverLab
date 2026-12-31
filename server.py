@@ -20,7 +20,9 @@ states={}
 
 def info(p):
     d=json.loads((p/'meta.json').read_text(encoding='utf8'))
-    d['size']=sum(f.stat().st_size for f in p.glob('*.wav'))
+    stats={f.stem:f.stat() for f in p.glob('*.wav')}
+    d['size']=sum(st.st_size for st in stats.values())
+    d['versions']={k:f'{st.st_mtime_ns}-{st.st_size}' for k,st in stats.items()}
     return dict(d,id=p.name,status='ready' if (p/'complete').exists() else states.get(p.name,'idle'))
 
 def separate(p):
@@ -103,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
         if url=='/upload' and post:return self.reply(upload(self))
         if url=='/library':
             return self.reply(sorted([info(f.parent) for f in DATA.glob('*/meta.json') if re.fullmatch('[a-f0-9]{64}',f.parent.name)],key=lambda item:-item['created']))
-        if url in ['/','/player.js','/engine.js','/style.css','/session.js','/ai.js']:
+        if url in ['/','/player.js','/engine.js','/style.css','/session.js','/ai.js','/audio-cache.js']:
             return self.reply(ROOT/(url[1:] or 'index.html'),('text/html' if url=='/' else 'text/css' if url.endswith('css') else 'text/javascript')+'; charset=utf-8')
         m=re.fullmatch('/([0-9a-f]{64})/([A-Za-z.]+)',url)
         if m and (p:=DATA/m[1]).is_dir():
@@ -156,6 +158,6 @@ if __name__=='__main__':
         with urllib.request.urlopen(URL+'/library',timeout=3) as r:
             if not isinstance(json.load(r),list):raise
         webbrowser.open(URL);sys.exit()
-    print('GuitarCoverLab v0.3.1',URL,flush=True)
+    print('GuitarCoverLab v0.3.2',URL,flush=True)
     if '--silent' not in sys.argv:webbrowser.open(URL)
     server.serve_forever()
