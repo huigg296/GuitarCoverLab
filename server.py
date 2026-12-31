@@ -1,4 +1,5 @@
 import jobs
+from functools import lru_cache
 import practice
 from pathlib import Path
 import hashlib, threading, subprocess, json, os, sys, shutil, tempfile, re, time, webbrowser
@@ -18,9 +19,19 @@ pool=ThreadPoolExecutor(1)
 lock=threading.Lock()
 states={}
 
+@lru_cache(maxsize=512)
+def artist_of(path, revision):
+    try:
+        with sf.SoundFile(path) as stream:
+            return stream.copy_metadata().get('artist','')[:120]
+    except (AttributeError, OSError, RuntimeError, UnicodeError):
+        return ''
+
 def info(p):
     d=json.loads((p/'meta.json').read_text(encoding='utf8'))
     stats={f.stem:f.stat() for f in p.glob('*.wav')}
+    if 'artist' not in d and 'Original' in stats:
+        d['artist']=artist_of(p/'Original.wav',stats['Original'].st_mtime_ns)
     d['size']=sum(st.st_size for st in stats.values())
     d['versions']={k:f'{st.st_mtime_ns}-{st.st_size}' for k,st in stats.items()}
     return dict(d,id=p.name,status='ready' if (p/'complete').exists() else states.get(p.name,'idle'))
@@ -63,8 +74,16 @@ def upload(r):
         if subprocess.run(cmd,timeout=100).returncode:raise ValueError('音频无法解码，请换用 FLAC、WAV 或 MP3')
         dur=sf.info(out).duration
         if not .3<=dur<=900:raise ValueError('当前支持 0.3 秒至 15 分钟的歌曲')
+        artist=''
+        try:
+            probe=subprocess.run(['ffprobe','-v','error','-protocol_whitelist','file','-show_entries','format_tags=artist,title','-of','json',str(src)],capture_output=True,timeout=6)
+            tags={k.lower():v for k,v in json.loads(probe.stdout)['format']['tags'].items()}
+            artist=tags.get('artist','')[:120]
+            name=tags.get('title','')[:120] or name
+        except (KeyError,ValueError,OSError,subprocess.TimeoutExpired):
+            pass
         src.unlink()
-        (Path(tmp)/'meta.json').write_text(json.dumps(dict(title=name,duration=dur,created=time.time())),encoding='utf8')
+        (Path(tmp)/'meta.json').write_text(json.dumps(dict(title=name,artist=artist,duration=dur,created=time.time())),encoding='utf8')
         with lock:
             if not p.exists():Path(tmp).rename(p)
         return info(p)
@@ -105,7 +124,7 @@ class Handler(BaseHTTPRequestHandler):
         if url=='/upload' and post:return self.reply(upload(self))
         if url=='/library':
             return self.reply(sorted([info(f.parent) for f in DATA.glob('*/meta.json') if re.fullmatch('[a-f0-9]{64}',f.parent.name)],key=lambda item:-item['created']))
-        if url in ['/','/player.js','/engine.js','/style.css','/session.js','/ai.js','/audio-cache.js']:
+        if url in ['/','/player.js','/engine.js','/style.css','/session.js','/ai.js','/audio-cache.js','/waveform.js']:
             return self.reply(ROOT/(url[1:] or 'index.html'),('text/html' if url=='/' else 'text/css' if url.endswith('css') else 'text/javascript')+'; charset=utf-8')
         m=re.fullmatch('/([0-9a-f]{64})/([A-Za-z.]+)',url)
         if m and (p:=DATA/m[1]).is_dir():
@@ -158,6 +177,6 @@ if __name__=='__main__':
         with urllib.request.urlopen(URL+'/library',timeout=3) as r:
             if not isinstance(json.load(r),list):raise
         webbrowser.open(URL);sys.exit()
-    print('GuitarCoverLab v0.3.2',URL,flush=True)
+    print('GuitarCoverLab v0.4',URL,flush=True)
     if '--silent' not in sys.argv:webbrowser.open(URL)
     server.serve_forever()

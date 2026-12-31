@@ -1,8 +1,9 @@
+import {surface,paint,bars} from './waveform.js'
 import {audioBuffer,reconcile,clearAudio} from './audio-cache.js'
 import {inputs,button,entry,downloadBlob,capture,restore} from './session.js'
 const $=id=>document.getElementById(id), canvas=$('wave'), keys=['Original','Guitar','Vocals','Bass','Drums','Piano','Other'],labels=['原曲','吉他','人声','贝斯','鼓组','钢琴','其他'],colors=['#95dcca','#158769','#bd6e58','#8473bf','#5189b4','#c99543','#829387']
 let ctx,node,song,token=0,ready=false,loaded=false,play=false,pos=0,N=0,A=null,B=null,loop=false,zoom=1,left=0,mode=0,peaks=[],mix=[],drag=null,timer,toast
-const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)), sec=44100,fmt=n=>{let t=Math.floor(n/4410);return String(Math.floor(t/600)).padStart(2,'0')+':'+String(Math.floor(t/10)%60).padStart(2,'0')+'.'+t%10}
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)), sec=44100,fmt=n=>{let t=Math.round(n/4410);return String(Math.floor(t/600)).padStart(2,'0')+':'+String(Math.floor(t/10)%60).padStart(2,'0')+'.'+t%10}
 function message(t){clearTimeout(toast);$('msg').textContent=t;$('msg').hidden=!t;if(t)toast=setTimeout(()=>message(''),5500)}
 async function api(path,body,headers={}){
  let res=await fetch('/'+path,body===undefined?{}:{method:'POST',headers:{'X-GuitarCoverLab':'1',...headers},body})
@@ -13,62 +14,205 @@ window.onunhandledrejection=e=>message(e.reason.message)
 function send(d){node?.port.postMessage(d)}
 function toggle(v=!play){
  if(!loaded)return
- if(v){ctx.resume();if(pos>=N)seek(loop?A:0)}
- play=v;send({play});$('play').textContent=v?'Ⅱ':'▶';$('play').ariaLabel=v?'暂停':'播放'
+ if(v){assistant.stop();ctx.resume();if(pos>=N)seek(loop?A:0)}
+ play=v;send({play});progress();$('play').classList.toggle('playing',v);$('play').ariaLabel=v?'暂停':'播放'
 }
 function seek(n){
+ clearTimeout(seekTimer)
  pos=Math.round(clamp(n,0,N))
  if(loop&&(pos<A||pos>=B))pos=A
- send({seek:pos});follow();draw()
+ round=0;send({seek:pos});follow();draw()
 }
-function follow(){if(!drag&&(pos<left||pos>=left+N/zoom))left=clamp(pos-N/zoom*.14,0,N-N/zoom)}
+function follow(){if(focused&&!loop&&(pos<A||pos>=B))outside(true)
+ if(!focused&&!drag&&!pan&&(pos<left||pos>=left+N/zoom))left=clamp(pos-N/zoom*.14,0,N-N/zoom)}
 function region(on,jump=false){
- if(loaded)assistant.update()
+ clearTimeout(seekTimer)
  if(!loaded)return
  if(on&&(A==null||B==null)){A=0;B=N}
+ if(focused&&selected()){left=A;zoom=N/(B-A)}
+ else if(focused){focused=false;left=0;zoom=1}
+ updateTitle();assistant.update()
+ if(on!==loop)round=0
  loop=on;send({loop,a:A,b:B})
  if(loop&&(jump||pos<A||pos>=B))seek(A)
  $('ta').value=A==null?'':(A/sec).toFixed(3);$('tb').value=B==null?'':(B/sec).toFixed(3)
- $('loop').classList.toggle('on',loop)
+ $('loop').classList.toggle('on',loop);$('loop').setAttribute('aria-pressed',String(loop))
  $('a').textContent='A  '+(A==null?'--:--':fmt(A))
  $('b').textContent='B  '+(B==null?'--:--':fmt(B))
- $('hint').textContent=A!=null&&B!=null?'选段 '+((B-A)/sec).toFixed(2)+' 秒'+(hasGrid?' · '+((B-A)/period()/num('meter')).toFixed(2)+' 小节':' · 拖动边界微调'):'在波形上拖出练习段落'
  draw()
 }
-function canvasContext(c){
- let w=c.clientWidth,h=c.clientHeight,r=devicePixelRatio
- if(c.width!==Math.round(w*r)||c.height!==Math.round(h*r)){c.width=Math.round(w*r);c.height=Math.round(h*r)}
- let g=c.getContext('2d');g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);return [g,w,h]
+let seekTimer,focused=false,prior=null,round=0,chosenId=null
+function current(){
+ const matches=d=>d.A===A&&d.B===B
+ return parts.find(d=>d.id===chosenId&&matches(d))||parts.find(matches)
 }
-function bars(g,w,h,k,start,len,color,top=0){
- let v=peaks[k]?.[$("channel").value];if(!v)return
- g.fillStyle=color
- for(let x=0;x<w;x+=3){
- let a=Math.floor((start+len*x/w)/128),b=Math.ceil((start+len*(x+3)/w)/128),m=0
- for(let i=a;i<b&&i<v.length;i++)m=Math.max(m,v[i])
- let y=Math.max(1,Math.pow(m,.72)*h*.48)
- g.fillRect(x,top+h/2-y,2,2*y)
+function updateTitle(){
+ if(!song)return
+ const d=current(),name=song.title.replace(/^\d{1,3}[-. ]+(.+)/,'$1')
+ $('title').textContent=focused?(d?.name||'选段练习'):name
+ $('title').title=$('title').textContent
+ $('detail').textContent=focused?[name,song.artist].filter(Boolean).join(' · '):song.artist||'吉他练习'
+ $('clip').hidden=!selected()
+ $('app').classList.toggle('focused',focused)
+ $('star').ariaLabel=d?'编辑收藏':'收藏片段'
+ const btn=$('focus')
+ btn.replaceChildren()
+ if(!focused&&d){
+  let label=document.createElement('span');label.textContent=d.name;btn.append(label)
  }
+ const action=document.createElement('b')
+ action.textContent=focused?'←  看前后':'练这一段  ›'
+ btn.append(action)
+ $('star').classList.toggle('on',!!d)
+ $('star').title=d?'编辑已收藏的片段':'收藏片段'
+ $('fit').title=focused||!selected()?'查看全曲':'放大选区'
+ document.querySelectorAll('#parts .entry').forEach((row,i)=>row.classList.toggle('current',parts[i]===d))
+ markers()
+}
+function markers(){
+ const box=$('markers')
+ box.replaceChildren()
+ if(!N||!parts.length)return
+ const width=box.clientWidth
+ if(!width)return
+ const active=current(),occupied=[]
+ for(const d of [...parts].sort((a,b)=>Number(b===active)-Number(a===active)||a.A-b.A)){
+  const span=width*(d.B-d.A)/N
+  let len=Math.min(144,Math.max(63,d.name.length*14+14,span))
+  const center=(d.A+d.B)*width/(2*N)
+  const fits=()=>occupied.every(([l,r])=>center+len/2<l||center-len/2>r)
+  if(!fits()){len=10;if(!fits())continue}
+  const l=clamp(center-len/2,0,width-len)
+  occupied.push([l,l+len])
+  const el=button(box,len>10?d.name:'•',()=>recall(d))
+  el.style.cssText='left:'+l+'px;width:'+len+'px;--span:'+Math.max(7,span)+'px'
+  el.classList.toggle('current',d===active)
+  el.title=d.name+' · '+fmt(d.A)+' · '+d.controls.speed+'%'
+ }
+}
+function recall(d){
+ $('book').hidePopover()
+ chosenId=d.id;prior=null;focused=true
+ apply(d,true)
+}
+function aim(){
+ clearTimeout(seekTimer)
+ if(!selected())return
+ if(!focused)prior={left,zoom}
+ focused=true;zoom=N/(B-A);left=A
+ if(!loop)region(true)
+ else{updateTitle();draw()}
+}
+function outside(full=false){
+ clearTimeout(seekTimer)
+ focused=false
+ if(full||!selected()){zoom=1;left=0}
+ else{
+  const span=Math.min(N,Math.max((B-A)*2.2,Math.min(N,sec*12)))
+  if(prior&&prior.left<=A&&prior.left+N/prior.zoom>=B&&N/prior.zoom>B-A){
+   left=prior.left;zoom=prior.zoom
+  }else{zoom=N/span;left=clamp((A+B-span)/2,0,N-span)}
+ }
+ prior=null;updateTitle();draw()
+}
+function progress(){
+ const inc=num('inc'),speed=num('speed'),goal=num('goal'),every=num('every')
+ const active=inc>0&&loop&&goal>speed&&(focused||play)
+ $('ramp').hidden=!inc
+ $('ramp').textContent=inc?(speed>=goal?'已达目标 '+goal+'%':'↗  每 '+every+' 遍 +'+inc+'%'):''
+ const box=$('progress'),key=[active,round,speed,inc,goal,every].join('/')
+ if(box.dataset.key===key)return
+ box.dataset.key=key
+ box.replaceChildren()
+ if(!active)return
+ const bar=document.createElement('i')
+ bar.style.setProperty('--done',Math.min(100,100*(round+1)/every)+'%')
+ box.append(bar,'第 '+(round+1)+' 遍  ·  '+(every-round===1?'本遍后':'本遍后再练 '+(every-round-1)+' 遍')+'升至 '+Math.min(goal,speed+inc)+'%')
 }
 function draw(){
- if(!loaded)return
- const [g,w,h]=canvasContext(canvas),span=N/zoom,X=n=>(n-left)*w/span
- let step=[.1,.2,.5,1,2,5,10,15,30,60,120,180,300].find(s=>s*sec*w/span>74)||600
- g.font='11px Consolas';g.fillStyle='#91aba6'
- for(let i=Math.ceil(left/sec/step);i*step*sec<left+span;i++){
- let x=X(i*step*sec);if(x<w-50)g.fillText(fmt(Math.round(i*step*sec)),x+3,19);g.fillStyle='#294041';g.fillRect(x,24,1,h-28);g.fillStyle='#91aba6'
- }
- bars(g,w,h-33,mode===1?1:0,left,span,'#71938e',28)
- g.save();g.beginPath();g.rect(0,0,X(pos),h);g.clip();bars(g,w,h-33,mode===1?1:0,left,span,'#9ef0c5',28);g.restore();ticks(g,w,h,span,X)
- if(A!=null&&B!=null){g.fillStyle=loop?'#6de4a72e':'#ffffff0c';g.fillRect(X(A),23,X(B)-X(A),h-24)}
- for(let [n,label] of [[A,'A'],[B,'B']])if(n!=null){
- let x=X(n);g.fillStyle='#9eebc3';g.fillRect(x,23,2,h-24);let bx=x-(label==='B'?17:0);g.fillRect(bx,23,18,17);g.fillStyle='#143631';g.fillText(label,bx+6,35)}
- g.fillStyle='#ffab76';g.fillRect(X(pos),20,2,h-20);g.fillRect(X(pos)-3,20,8,5)
- $('now').textContent=fmt(pos);$('rail').firstElementChild.style.cssText='width:'+100/zoom+'%;margin-left:'+100*left/N+'%'
+ if(!loaded||!N)return
+ const compact=!$('assistant').hidden
+ const span=N/zoom,hasRange=selected(),meter=num('meter'),beat=period()
+ const grid=hasGrid&&$('grid').checked
+ const v=peaks[mode===1?1:0]?.[$('channel').value]
+ paint(canvas,$('rail'),{A,B,N,pos,left,span,focused,hasRange,loop,v,parts,fmt,beat,meter,offset,grid,compact})
+ $('now').textContent=focused?fmt(A):fmt(pos)
+ $('length').textContent=focused?'':fmt(N).slice(0,5)
+ if(hasRange){
+  const count=(B-A)/beat/meter
+  const start=Math.round((A-offset)/beat/meter)
+  const index=clamp(Math.floor((pos-offset)/beat/meter)-start+1,1,Math.max(1,Math.round(count)))
+  const label=hasGrid&&count>=.95?(focused&&grid?'第 '+index+' / '+Math.round(count)+' 小节':'约 '+(Math.abs(Math.round(count)-count)<.12?Math.round(count):+count.toFixed(1))+' 小节')+'  ·  ':''
+  $('hint').textContent=(loop?'↻  ':'')+label+(focused?fmt(pos)+'   /   '+fmt(B):((B-A)/sec).toFixed(2)+' 秒')
+ }else $('hint').textContent=A!=null?'已设置 A · 按 B 定终点':'拖动波形，循环练习'
+ progress()
 }
 function minis(){
- document.querySelectorAll('.row canvas').forEach(c=>{let [g,w,h]=canvasContext(c);bars(g,w,h,+c.dataset.k,0,N,colors[c.dataset.k])})
+ if(!$('mixbox').matches(':popover-open'))return
+ document.querySelectorAll('.row canvas').forEach(c=>{
+  const [g,w,h]=surface(c),k=+c.dataset.k
+  bars(g,w,h,peaks[k]?.[$('channel').value],0,N,colors[k])
+ })
 }
+function setSpeed(value){
+ $('speed').value=value
+ $('rate').textContent=$('speed').value+'%'
+ $('speed').style.setProperty('--ratio',(($('speed').value-50)*100/75)+'%')
+ progress()
+}
+function chooseZoom(f){
+ if(!loaded)return
+ focused=false;prior=null;zoom=clamp(zoom*f,1,Math.max(1,N/sec*2))
+ left=clamp(pos-N/zoom/2,0,N-N/zoom);updateTitle();draw()
+}
+const rail=$('rail')
+let pan=null
+const railPosition=e=>Math.round(clamp((e.clientX-rail.getBoundingClientRect().left)/rail.clientWidth,0,1)*N)
+rail.onpointerdown=e=>{
+ if(!loaded)return
+ rail.setPointerCapture(e.pointerId)
+ pan={x:e.clientX,start:railPosition(e),left}
+}
+rail.onpointermove=e=>{
+ if(!pan||Math.abs(e.clientX-pan.x)<3)return
+ pan.moved=true
+ if(focused){focused=false;prior=null;updateTitle()}
+ const f=pan.start>=pan.left&&pan.start<=pan.left+N/zoom?pan.start-pan.left:N/zoom/2
+ left=clamp(railPosition(e)-f,0,N-N/zoom);draw()
+}
+rail.onpointerup=e=>{
+ if(!pan)return
+ const moved=pan.moved;pan=null
+ if(moved)return
+ const n=railPosition(e)
+ if(focused&&(n<A||n>=B))outside(true)
+ if(loop&&(n<A||n>=B))region(false)
+ left=clamp(n-N/zoom/2,0,N-N/zoom);seek(n)
+}
+rail.onpointercancel=()=>pan=null
+rail.ondblclick=()=>outside(true)
+canvas.ondblclick=e=>{
+ const n=sample(e)
+ clearTimeout(seekTimer)
+ if(focused||!selected()||n<A||n>=B)outside(true)
+ else aim()
+}
+$('fit').onclick=()=>focused||!selected()?outside(true):aim()
+$('focus').onclick=()=>focused?outside():aim()
+$('plus').onclick=()=>chooseZoom(2)
+$('minus').onclick=()=>chooseZoom(.5)
+$('all').onclick=()=>{$('extra').hidePopover();outside(true)}
+$('slower').onclick=()=>{$('speed').value=num('speed')-5;$('speed').oninput()}
+$('faster').onclick=()=>{$('speed').value=num('speed')+5;$('speed').oninput()}
+$('clicker').onclick=()=>{$('metro').checked=!$('metro').checked;$('metro').onchange()}
+$('mixbox').ontoggle=minis
+function stepPart(dir){
+ const i=parts.indexOf(current())
+ if(i>=0&&parts.length>1)return recall(parts[(i+dir+parts.length)%parts.length])
+ if(selected())shift(dir)
+ else seek(dir<0?0:Math.min(N,pos+sec*10))
+}
+
 let guitarLoaded=false, downloads, pendingMix=[], desiredMode=1
 function setMode(m){
  if(m===1?!guitarLoaded:m>1&&!ready)return
@@ -121,8 +265,14 @@ async function pcm(k,id){
  node.port.postMessage({k,pcm:[l,r]},[l.buffer,r.buffer])
 }
 async function check(id){
- let d=await api(song.id+'/status');if(id!==token)return
- const b=$('split');b.disabled=true
+ let d
+ try{d=await api(song.id+'/status')}
+ catch(error){
+  if(id===token){$('split').textContent='加载失败 · 重试';$('split').disabled=false;message(error.message)}
+  return
+ }
+ if(id!==token)return
+ const b=$('split');b.disabled=true;b.hidden=false
  if(d.status==='ready'){
  song.versions=d.versions
  try{
@@ -153,7 +303,7 @@ async function check(id){
   if(id!==token)return
   if(results.some(r=>r.status==='rejected'))throw Error('分轨加载失败')
   ready=true;restoreMix({mix});setMode(desiredMode)
-  b.textContent='✓ 六轨就绪';$('reset').disabled=false
+  b.textContent='✓ 六轨就绪';b.hidden=true;$('reset').disabled=false
  }catch(err){
   if(id!==token)return
   b.disabled=false;b.textContent='加载失败 · 重试'
@@ -165,24 +315,44 @@ async function check(id){
  }else{b.textContent=d.status;timer=setTimeout(()=>check(id),1200)}
 }
 async function load(d){
- persist();active=false;downloads?.abort();downloads=new AbortController()
+ clearTimeout(seekTimer);persist();active=false;assistant.close();downloads?.abort()
+ for(const el of document.querySelectorAll(':popover-open'))el.hidePopover()
+ focused=false;prior=null;chosenId=null;round=0;drag=pan=null
+ $('tabParts').disabled=true;$('app').inert=true;$('split').hidden=false;downloads=new AbortController()
  guitarLoaded=false;pendingMix=[];desiredMode=1
  let id=++token;clearTimeout(timer);toggle(false);loaded=ready=false
  if(node){send({dispose:true});node.port.onmessage=null;node.disconnect();node.port.close();node=null}
  if(!ctx){ctx=new AudioContext({sampleRate:sec});await ctx.audioWorklet.addModule('/engine.js')}
  if(id!==token)return
  song=d;localStorage.last=d.id;node=new AudioWorkletNode(ctx,'deck',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2]});node.connect(ctx.destination)
- node.port.onmessage=({data})=>{if(data.rate){$('speed').value=Math.round(data.rate*100);$('rate').textContent=$('speed').value+'%';return}
- if(!play)return;pos=data.pos;if(!data.play)toggle(false);follow();draw()}
+ node.port.onmessage=({data})=>{
+  if(id!==token)return
+  if(data.rate){round=0;setSpeed(Math.round(data.rate*100));return}
+  if(!play)return
+  round=data.count||0;pos=data.pos
+  if(!data.play)toggle(false)
+  follow();draw()
+ }
  $('empty').hidden=true;$('app').hidden=false;$('title').textContent=d.title
- $('detail').textContent='44.1 kHz　/　立体声　·　BS-RoFormer SW'
+ $('detail').textContent=d.artist||'吉他练习'
  $('tracks').innerHTML='<p>提取吉他后，可独奏、混音或下载六条音轨</p>'
  $('split').disabled=$('reset').disabled=true;$('split').textContent='读取音频…'
- pos=left=0;A=B=null;peaks=[];mix=[];zoom=1;$('z').textContent='1×'
- await pcm(0,id);if(id!==token)return
- const saved=await api(d.id+'/state');if(id!==token)return
- parts=saved.parts||[];showParts();tabs(false)
- loaded=true;$('length').textContent=fmt(N);setMode(0);region(false);$('speed').oninput();message('');apply(saved);active=true;prevSave='';await check(id)
+ pos=left=0;A=B=null;peaks=[];mix=[];zoom=1
+ let saved
+ try{
+  await pcm(0,id);if(id!==token)return
+  saved=await api(d.id+'/state');if(id!==token)return
+ }catch(error){
+  if(id===token){$('app').hidden=true;$('app').inert=false;$('empty').hidden=false;message('载入失败，请从曲库重试')}
+  return
+ }
+ parts=saved.parts||[]
+ loaded=true;$('app').inert=false;$('tabParts').disabled=false
+ $('trackInfo').textContent=d.title
+ showParts();message('');apply(saved)
+ if(!focused&&selected()&&loop&&N/(B-A)>3)outside()
+ active=true;prevSave='';await check(id)
+
 }
 $('split').onclick=async()=>{let id=token;if($('split').textContent==='加载失败 · 重试')return check(id);$('split').disabled=true;await api(song.id+'/split','');if(token===id)check(id)}
 $('reset').onclick=()=>{mixer();setMode(3)}
@@ -203,20 +373,15 @@ $('loop').onclick=()=>region(!loop)
 $('clear').onclick=()=>{A=B=null;region(false)}
 $('a').onclick=()=>{A=Math.min(Math.round(pos),N-4410);if(B-A<4410)B=null;region(B!=null)}
 $('b').onclick=()=>{B=Math.max(Math.round(pos),4410);if(A==null||B-A<4410)A=0;region(true,true)}
-$('speed').oninput=()=>{send({speed:+$('speed').value/100});$('rate').textContent=$('speed').value+'%'}
+$('speed').oninput=()=>{send({speed:num('speed')/100});setSpeed(num('speed'))}
 $('rate').onclick=()=>{$('speed').value=100;$('speed').oninput()}
-function scale(f){
- zoom=clamp(zoom*f,1,128);$('z').textContent=+zoom.toFixed(1)+'×'
- left=clamp(pos-N/zoom/2,0,N-N/zoom);draw()
-}
-$('plus').onclick=()=>scale(2);$('minus').onclick=()=>scale(.5)
-$('rail').onclick=e=>{left=clamp((e.clientX-e.currentTarget.getBoundingClientRect().left)/e.currentTarget.clientWidth*N-N/zoom/2,0,N-N/zoom);draw()}
 const sample=e=>Math.round(clamp(left+(e.clientX-canvas.getBoundingClientRect().left)/canvas.clientWidth*N/zoom,0,N))
 canvas.onpointerdown=e=>{
- if(!loaded)return
+ if(!loaded||e.button!==0)return
+ clearTimeout(seekTimer)
  canvas.setPointerCapture(e.pointerId)
- let n=quant(sample(e)),near=x=>x!=null&&Math.abs(x-n)<N/zoom/canvas.clientWidth*9
- drag={move:selected()&&n>A&&n<B&&!near(A)&&!near(B)&&!e.shiftKey,x:e.clientX,start:B!=null&&near(A)?B:A!=null&&near(B)?A:n,n,old:[A,B]}
+ let raw=sample(e),n=quant(raw),near=x=>x!=null&&Math.abs(x-raw)<N/zoom/canvas.clientWidth*9
+ drag={move:!focused&&selected()&&n>A&&n<B&&!near(A)&&!near(B)&&!e.shiftKey,x:e.clientX,start:B!=null&&near(A)?B:A!=null&&near(B)?A:n,n,old:[A,B]}
 }
 canvas.onpointermove=e=>{
  if(!drag||Math.abs(e.clientX-drag.x)<3)return
@@ -228,14 +393,22 @@ canvas.onpointermove=e=>{
 canvas.onpointerup=e=>{
  if(!drag)return
  let d=drag;drag=null
- if(d.moved)region(true,true)
- else{if(loop&&(d.n<A||d.n>=B))region(false);seek(d.n)}
+ if(d.moved){if(focused){focused=false;prior=null}region(true,true)}
+ else{
+  const n=sample(e)
+  const locate=()=>{
+   if(loop&&(n<A||n>=B))region(false)
+   seek(n)
+  }
+  if(selected()||zoom>1)seekTimer=setTimeout(locate,235)
+  else locate()
+ }
 }
 canvas.onpointercancel=()=>{if(drag){[A,B]=drag.old;drag=null;draw()}}
-window.onresize=()=>{draw();minis()}
+window.onresize=()=>{draw();minis();if(loaded)markers()}
 window.onkeydown=e=>{
  if(e.target.matches('input[type=range]')&&e.key.startsWith('Arrow'))return
- if(document.querySelector('dialog[open]')||e.target.matches('input[type=number],textarea,select'))return
+ if(document.querySelector('dialog[open]')||e.target.matches('input:not([type=range]),textarea,select')||!loaded)return
  if(selected()&&['[',']','{','}'].includes(e.key)){
  const d=(e.shiftKey?-1:1)*441
  if(e.key==='['||e.key==='{')A=clamp(A+d,0,B-4410);else B=clamp(B+d,A+4410,N)
@@ -247,8 +420,9 @@ window.onkeydown=e=>{
 let parts=[],offset=0,hasGrid=false,prevSave='',pending=null,editing=null,levels=[],active=false
 const defaults=capture(), num=id=>Number($(id).value),period=()=>sec*60/clamp(num('bpm'),25,400)
 function opts(){
- send({opts:{ch:$('channel').value,period:period(),origin:offset,meter:num('meter'),metro:$('metro').checked,level:num('level')/200,pre:num('pre'),gap:num('gap')*sec,inc:num('inc')/100,every:clamp(num('every'),1,99),goal:clamp(num('goal'),50,125)/100}})
- $('beats').textContent=hasGrid?num('bpm')+' BPM ▾':'分析节拍'
+ round=0;send({opts:{ch:$('channel').value,period:period(),origin:offset,meter:num('meter'),metro:$('metro').checked,level:num('level')/200,pre:num('pre'),gap:num('gap')*sec,inc:num('inc')/100,every:clamp(num('every'),1,99),goal:clamp(num('goal'),50,125)/100}})
+ $('tempo').textContent=hasGrid?num('bpm')+' BPM':'分析节拍'
+ $('clicker').classList.toggle('on',$('metro').checked)
  draw();minis()
 }
 function snapshot(){
@@ -256,7 +430,7 @@ function snapshot(){
 }
 function persist(exit=false){
  if(!active||!song||!loaded)return
- const value=JSON.stringify({...snapshot(),pos,parts})
+ const value=JSON.stringify({...snapshot(),pos,parts,focused,chosenId})
  if(value===prevSave)return
  prevSave=value
  fetch('/'+song.id+'/state',{method:'POST',headers:{'X-GuitarCoverLab':'1'},body:value,keepalive:exit&&value.length<18000}).then(r=>{if(!r.ok)throw Error()}).catch(()=>{prevSave='';message('保存状态失败')})
@@ -273,7 +447,7 @@ function restoreMix(d){
 function apply(d,clip=false){
  restore({...defaults,...d.controls})
  offset=d.offset||0;hasGrid=!!d.hasGrid
- $('gridpanel').hidden=!hasGrid
+ if(!clip){focused=!!d.focused;chosenId=d.chosenId||null}
  A=d.A??null;B=d.B??null
  pendingMix=structuredClone(d.mix||[])
  const wanted=pendingMix.length?d.mode??1:1
@@ -281,30 +455,45 @@ function apply(d,clip=false){
  else if(guitarLoaded&&pendingMix.length)mix=structuredClone(pendingMix)
  setMode(ready?wanted:guitarLoaded&&wanted!==0?1:0)
  desiredMode=wanted;$('speed').oninput();opts()
- region(!!d.loop);seek(clip?A:d.pos||0)
+ region(clip||!!d.loop);seek(clip?A:d.pos||0)
 }
 function showParts(){
  $('parts').replaceChildren()
- $('tabParts').textContent='我的片段 · '+parts.length
- parts.forEach((d,i)=>{
-  let e=entry($('parts'))
-  const b=button(e,'▶  '+d.name,()=>{apply(d,true);toggle(true)})
-  const details=document.createElement('small')
-  details.textContent=fmt(d.A)+' – '+fmt(d.B)+'　'+['原曲','吉他','去吉他','混音'][d.mode]+' · '+d.controls.channel+' · '+d.controls.speed+'%  '+d.note
-  b.append(details)
-  for(let step of [-1,1])button(e,step<0?'↑':'↓',()=>{let j=i+step;if(parts[j]){[parts[i],parts[j]]=[parts[j],parts[i]];showParts()}})
+ $('total').textContent=parts.length
+ parts.forEach(d=>{
+  const e=entry($('parts'))
+  const b=button(e,'',()=>recall(d))
+  b.className='clipInfo'
+  for(const [tag,text] of [['b',d.name],['em',d.controls.speed+'%'],['small',fmt(d.A)+' – '+fmt(d.B)+'　'+(d.note||['原曲','吉他','伴奏','混音'][d.mode])]]){
+   let el=document.createElement(tag);el.textContent=text;b.append(el)
+  }
   button(e,'编辑',()=>edit(d))
-  button(e,'删除',()=>{if(confirm('删除片段「'+d.name+'」？')){parts.splice(i,1);showParts()}})
  })
+ if(loaded)updateTitle()
  persist()
+}
+for(const [id,step] of [['up',-1],['down',1]]){
+ $(id).onclick=()=>{
+  const i=parts.indexOf(editing),j=i+step
+  if(i<0||!parts[j])return
+  ;[parts[i],parts[j]]=[parts[j],parts[i]]
+  showParts();$('edit').close();$('book').showPopover()
+ }
+}
+$('removePart').onclick=()=>{
+ if(!editing||!confirm('删除收藏「'+editing.name+'」？'))return
+ parts.splice(parts.indexOf(editing),1)
+ $('edit').close();showParts()
 }
 function edit(d){
  editing=d;$('partTitle').value=d?.name||'练习 '+(parts.length+1)
  $('memo').value=d?.note||'';$('update').checked=!d;$('update').disabled=!d
+ $('book').hidePopover()
+ $('editActions').hidden=!d
  $('edit').showModal()
 }
 const selected=()=>A!=null&&B!=null&&B>A
-$('star').onclick=()=>selected()?edit(null):message('请先在波形上拖出选区')
+$('star').onclick=()=>selected()?edit(current()):message('请先在波形上拖出选区')
 $('editForm').onsubmit=e=>{
  e.preventDefault()
  if($('update').checked&&!selected())return message('请先选择片段')
@@ -312,37 +501,28 @@ $('editForm').onsubmit=e=>{
  if($('update').checked)Object.assign(d,snapshot())
  d.name=$('partTitle').value;d.note=$('memo').value
  if(!editing)parts.push(d)
- $('edit').close();showParts();$('tabParts').click()
+ chosenId=d.id;$('edit').close();showParts();message('已保存片段')
 }
-function tabs(on){
- $('assistant').hidden=true
- $('ask').classList.remove('on')
- $('parts').hidden=!on;$('tracks').hidden=on;$('reset').hidden=on
- $('tabMix').classList.toggle('chosen',!on);$('tabParts').classList.toggle('chosen',on)
- if(!on)minis()
-}
-$('tabMix').onclick=()=>tabs(false);$('tabParts').onclick=()=>tabs(true)
-$('settings').onclick=()=>{$('options').hidden=!$('options').hidden}
 async function analyze(){
  if(!loaded)return
  const t=token
- $('beats').disabled=true;$('beats').textContent='检测中…'
+ $('beats').disabled=true;$('tempo').textContent='检测中…'
  try{
   const result=await api(song.id+'/tempo','')
   if(t!==token)return
   $('bpm').value=result.bpm;offset=Math.round(result.offset*sec);hasGrid=true
-  $('gridpanel').hidden=false;opts();region(loop)
+  $('gridpanel').showPopover();opts();region(loop)
   message('已估算固定速度网格，可手动校准强拍')
  }finally{$('beats').disabled=false;opts()}
 }
-$('beats').onclick=()=>{if(!hasGrid)return analyze();$('gridpanel').hidden=!$('gridpanel').hidden}
+$('beats').onclick=()=>{if(!hasGrid)return analyze();$('gridpanel').togglePopover()}
 $('reanalyze').onclick=analyze
 for(const [id,factor] of [['half',.5],['twice',2]])$(id).onclick=()=>{$('bpm').value=clamp(num('bpm')*factor,25,400);opts();region(loop)}
 $('origin').onclick=()=>{offset=Math.round(pos)%(period()*num('meter'));opts()}
 $('early').onclick=()=>{offset-=441;opts()};$('late').onclick=()=>{offset+=441;opts()}
 for(let k of inputs)if(k!=='speed')$(k).onchange=()=>{
  if($(k).type==='number')$(k).value=clamp(num(k),+$(k).min,+$(k).max)
- if((k==='metro'||k==='pre')&&!hasGrid){hasGrid=true;$('gridpanel').hidden=false;message('默认 120 BPM，点击重测可分析歌曲')}
+ if((k==='metro'||k==='pre')&&!hasGrid){hasGrid=true;message('默认 120 BPM，点击重测可分析歌曲')}
  opts();region(loop)
 }
 function quant(n){
@@ -350,34 +530,20 @@ function quant(n){
  const step=period()*(num('snap')<0?num('meter'):1/num('snap'))
  return clamp(Math.round(offset+step*Math.round((n-offset)/step)),0,N)
 }
-function ticks(g,w,h,span,X){
- if(!hasGrid||!$('grid').checked)return
- const p=period(),m=num('meter'),step=w*p/span
- const skip=step>14?1:m*Math.max(1,Math.ceil(22/step))
- for(let i=Math.floor((left-offset)/p/skip)*skip;offset+i*p<left+span;i+=skip){
-  const x=X(offset+i*p),strong=i%m===0
-  g.fillStyle=strong?'#adf6d58a':'#e0f5ed36';g.fillRect(x,26,1,h-30)
-  if(strong){g.fillStyle='#c5e9dc';g.fillText(String(1+i/m),x+3,36)}
- }
-}
+
 function shift(d){
  if(!selected())return
  const size=B-A;A=clamp(A+d*size,0,N-size);B=A+size;region(true,true)
 }
-$('prev').onclick=()=>shift(-1);$('next').onclick=()=>shift(1)
-$('all').onclick=()=>scale(1/zoom)
-$('focus').onclick=()=>{
- if(!selected())return
- zoom=Math.min(128,N/(B-A)*.9);left=clamp((A+B-N/zoom)/2,0,N-N/zoom)
- $('z').textContent=zoom.toFixed(1)+'×';draw()
-}
+$('prev').onclick=()=>stepPart(-1);$('next').onclick=()=>stepPart(1)
+$('leftPart').onclick=()=>shift(-1);$('rightPart').onclick=()=>shift(1)
 for(let id of ['ta','tb'])$(id).onchange=()=>{
  const a=clamp(Math.round(num('ta')*sec),0,N-4410)
  A=a;B=clamp(Math.round(num('tb')*sec)||N,a+4410,N);region(true,true)
 }
 $('out').onclick=()=>{
  if(!loaded)return
- $('range').selectedIndex=selected()?0:1;$('range').options[0].disabled=!selected()
+ $('extra').hidePopover();$('range').selectedIndex=selected()?0:1;$('range').options[0].disabled=!selected()
  $('format').options[1].disabled=!ready;$('format').selectedIndex=0;$('save').showModal()
 }
 $('download').onclick=async()=>{
@@ -403,7 +569,7 @@ $('history').onclick=async()=>{
   for(let d of songs.filter(d=>d.title.toLowerCase().includes($('search').value.toLowerCase()))){
    let e=entry($('list'))
    button(e,d.title+' · '+fmt(d.duration*sec)+' · '+Math.round(d.size/1048576)+' MB',()=>{$('lib').close();load(d)})
-   button(e,'改名',async()=>{let title=prompt('歌曲名称',d.title)?.trim();if(!title)return;await api(d.id+'/rename',JSON.stringify({title}));d.title=title;if(d.id===song?.id)song.title=$('title').textContent=title;refresh()})
+   button(e,'改名',async()=>{let title=prompt('歌曲名称',d.title)?.trim();if(!title)return;await api(d.id+'/rename',JSON.stringify({title}));d.title=title;if(d.id===song?.id&&song){song.title=d.title;updateTitle()};refresh()})
    button(e,'删除',async()=>{if(!confirm('移除「'+d.title+'」的全部本地缓存及片段？源文件保留。'))return
     if(d.id===song?.id){toggle(false);active=false}
     try{await api(d.id+'/remove',JSON.stringify({id:d.id}))}catch(err){active=true;throw err}
@@ -426,6 +592,6 @@ reconcile(library).catch(()=>{})
 
 
 import {setup} from './ai.js'
-const assistant=setup({$,api,toggle,tabs,fmt,message,select:(a,b)=>{A=a;B=b;region(true,true)},context:()=>({id:song?.id,a:A,b:B,ready:guitarLoaded,settings:[$('channel').value,hasGrid?num('bpm')+' BPM '+$('meter').selectedOptions[0].text:'速度未知',$('tuning').value].join(' · ')})})
+const assistant=setup({$,api,toggle,draw,fmt,message,select:(a,b)=>{$('chat').hidePopover();A=a;B=b;prior=null;focused=true;region(true,true)},context:()=>({id:song?.id,a:A,b:B,ready:guitarLoaded,settings:[$('channel').value,hasGrid?num('bpm')+' BPM '+$('meter').selectedOptions[0].text:'速度未知',$('tuning').value].join(' · ')})})
 
 if(library.length)load(library.find(d=>d.id===localStorage.last)||library[0])

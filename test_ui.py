@@ -1,0 +1,146 @@
+"""GuitarCoverLab UI regression with synthetic audio and an isolated Chrome profile."""
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+import server
+
+script = r"""<script type=module>
+const $=id=>document.getElementById(id)
+const ok=(yes,desc)=>{if(!yes)throw Error(desc)}
+const wait=ms=>new Promise(r=>setTimeout(r,ms))
+async function until(f,desc){
+ for(let i=0;i<90;i++){if(f())return;await wait(70)}
+ throw Error('Timeout: '+desc)
+}
+async function report(result){await fetch('/result',{method:'POST',body:result})}
+async function run(){
+ await until(()=>$('split').hidden,'stems')
+ const click=id=>$(id).click()
+ const wave=$('wave')
+ wave.setPointerCapture=()=>{}
+ const pointer=(type,k)=>{
+  const box=wave.getBoundingClientRect()
+  const Event=type==='dblclick'?MouseEvent:PointerEvent
+  wave.dispatchEvent(new Event(type,{clientX:box.x+box.width*k,clientY:box.y+30}))
+ }
+ const focused=()=>$('app').classList.contains('focused')
+ if(sessionStorage.ui){
+  ok($('markers').children.length===1&&focused(),'restore clip')
+  ok($('speed').value==='65'&&$('channel').value==='R','restore settings')
+  click('tabParts');document.querySelector('#parts .entry button:last-child').click()
+  window.confirm=()=>true
+  click('removePart')
+  ok(!$('markers').children.length,'delete bookmark')
+  // Upload into this temporary library only.
+  const response=await fetch('/'+sessionStorage.ui+'/Original.wav')
+  const files=new DataTransfer()
+  files.items.add(new File([await response.blob()],'practice.wav',{type:'audio/wav'}))
+  $('file').files=files.files
+  $('file').dispatchEvent(new Event('change'))
+  await until(()=>$('title').textContent==='practice'&&!$('app').inert,'import')
+  click('history')
+  await until(()=>$('list').children.length===2,'library')
+  const item=[...$('list').children].find(e=>e.textContent.includes('practice'))
+  item.lastElementChild.click()
+  // The test server verifies the removal before the app reloads.
+  return
+ }
+ sessionStorage.ui=localStorage.last
+ ok(document.querySelector('[data-mode="1"]').classList.contains('on'),'guitar solo')
+ pointer('pointerdown',.2);pointer('pointermove',.6);pointer('pointerup',.6)
+ ok($('loop').classList.contains('on')&&!focused(),'drag starts loop only')
+ const position=$('now').textContent
+ pointer('pointerdown',.4);pointer('pointerup',.4)
+ pointer('pointerdown',.4);pointer('pointerup',.4);pointer('dblclick',.4)
+ await wait(300)
+ ok(focused()&&$('hint').textContent.includes(position),'double click preserves position')
+ click('focus')
+ ok(!focused(),'return to context')
+ pointer('dblclick',.02)
+ ok(!focused(),'double click outside')
+ $('ta').value=2;$('tb').value=6;$('ta').dispatchEvent(new Event('change'))
+ $('channel').value='R';$('channel').dispatchEvent(new Event('change'))
+ $('speed').value='65';$('speed').dispatchEvent(new Event('input'))
+ click('star');$('partTitle').value='Loop';$('editForm').requestSubmit()
+ ok($('markers').children.length===1,'create bookmark')
+ click('clear');click('faster')
+ $('markers').firstChild.click()
+ ok(focused()&&$('rate').textContent==='65%','recall marker')
+ const y=$('play').getBoundingClientRect().y
+ click('ask')
+ await until(()=>$('notation').querySelector('svg'),'score')
+ ok(Math.abs($('play').getBoundingClientRect().y-y)<1,'stable transport')
+ click('discuss')
+ await wait(90)
+ ok($('chat').matches(':popover-open')&&$('chat').contains($('tuning')),'follow up')
+ click('dismiss');click('tabMix')
+ await wait(60)
+ ok($('tracks').children.length===6&&$('mixbox').matches(':popover-open'),'mixer')
+ $('mixbox').hidePopover()
+ document.querySelector('[data-mode="1"]').click()
+ click('settings');ok($('options').matches(':popover-open'),'options');$('options').hidePopover()
+ click('out');ok($('save').open,'export');$('save').close()
+ click('play');await wait(400);click('play')
+ await wait(2000)
+ location.reload()
+}
+run().catch(e=>report(String(e)))
+</script>"""
+
+def run():
+    result=[]
+    done=threading.Event()
+    class Probe(server.Handler):
+        def log_message(self,*args):pass
+        def do_GET(self):
+            if self.path=='/':
+                return self.reply((server.ROOT/'index.html').read_bytes()+script.encode(),'text/html;charset=utf-8')
+            super().do_GET()
+        def do_POST(self):
+            if self.path=='/result':
+                result.append(self.rfile.read(int(self.headers['Content-Length'])).decode())
+                self.reply({})
+                done.set()
+                return
+            if self.path.endswith('/assistant'):
+                result.append('unexpected AI submission')
+                done.set()
+                return self.send_error(403)
+            super().do_POST()
+            if self.path.endswith('/remove'):
+                result.append('ok' if list(server.DATA.glob('*/meta.json'))==[folder/'meta.json'] else 'delete failed')
+                done.set()
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp,server.ThreadingHTTPServer(('127.0.0.1',0),Probe) as http:
+        server.URL='http://127.0.0.1:'+str(http.server_port)
+        server.DATA=Path(tmp)/'data'
+        folder=server.DATA/('c'*64)
+        folder.mkdir(parents=True)
+        (folder/'meta.json').write_text(json.dumps(dict(title='Test',duration=10,created=1)))
+        for name in ['Original']+server.tracks:
+            sf.write(folder/(name+'.wav'),np.zeros((441000,2)),44100)
+        (folder/'complete').touch()
+        rows=[dict(a=88200,b=264600,notes=[dict(string=1,fret=0,ms=0,midi=64)],question='Test',description='test',settings='test')]
+        (folder/'assistant.json').write_text(json.dumps(rows))
+        threading.Thread(target=http.serve_forever,daemon=True).start()
+        chrome=Path(os.environ['ProgramFiles'])/'Google/Chrome/Application/chrome.exe'
+        proc=subprocess.Popen([str(chrome),'--headless=new','--disable-background-networking','--no-first-run',
+            '--autoplay-policy=no-user-gesture-required','--window-size=1280,720','--user-data-dir='+tmp+'/profile',server.URL],stderr=subprocess.DEVNULL)
+        try:
+            done.wait(23)
+            print(result)
+            assert result==['ok']
+        finally:
+            proc.terminate()
+            proc.wait()
+            http.shutdown()
+            time.sleep(.5)
+
+if __name__=='__main__':run()

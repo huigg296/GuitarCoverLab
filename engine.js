@@ -10,7 +10,7 @@ class Deck extends AudioWorkletProcessor {
    if(d.opts){Object.assign(this,d.opts);this.wait=0;this.count=0;this.lastBeat=null}
    if(d.target)this.target=d.target
    if(d.speed)this.speed=d.speed
-   if(d.loop!==undefined){this.loop=d.loop;this.a=d.a;this.b=d.b}
+   if(d.loop!==undefined){if(d.loop!==this.loop)this.count=0;this.loop=d.loop;this.a=d.a;this.b=d.b}
    if(d.seek!==undefined){this.at=d.seek;this.wait=0;this.count=0;this.lastBeat=null;this.i=0;this.prev=undefined}
    if(d.play!==undefined){
     if(d.play&&!this.play&&this.pre&&this.period)this.wait=Math.ceil(this.pre*this.period/this.speed)
@@ -93,9 +93,8 @@ class Deck extends AudioWorkletProcessor {
    if(++this.i===H){this.prev=this.start;this.i=0}
    if(this.at>=this.end){this.play=false;break}
   }
-  if(++this.tick%10===0||!this.play)this.port.postMessage({pos:this.at,play:this.play})
+  if(++this.tick%10===0||!this.play)this.port.postMessage({pos:this.at,play:this.play,count:this.count})
   return true
  }
 }
 registerProcessor('deck',Deck)
-
