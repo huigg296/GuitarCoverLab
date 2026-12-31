@@ -68,10 +68,12 @@ function draw(){
 function minis(){
  document.querySelectorAll('.row canvas').forEach(c=>{let [g,w,h]=canvasContext(c);bars(g,w,h,+c.dataset.k,0,N,colors[c.dataset.k])})
 }
+let guitarLoaded=false, downloads, pendingMix=[], desiredMode=1
 function setMode(m){
- if(m&&!ready)return
+ if(m===1?!guitarLoaded:m>1&&!ready)return
+ if(guitarLoaded)desiredMode=m
  mode=m
- document.querySelectorAll('[data-mode]').forEach((b,i)=>{b.disabled=!loaded||(!ready&&i>0);b.classList.toggle('on',m===i)})
+ document.querySelectorAll('[data-mode]').forEach((b,i)=>{b.disabled=!loaded||(i===1?!guitarLoaded:i>1&&!ready);b.classList.toggle('on',m===i)})
  let solo=mix.some(t=>t.s)
  let target=[m===0?1:0,...mix.map((t,i)=>m===1?+(i===0):m===2?+(i!==0):m===3&&!t.m&&(!solo||t.s)?t.v:0)]
  levels=target.length===1?[1,0,0,0,0,0,0]:target;send({target});draw()
@@ -91,9 +93,18 @@ function mixer(){
  minis()
 }
 async function pcm(k,id){
- let res=await fetch('/'+song.id+'/'+keys[k]+'.wav')
+ const signal=downloads.signal
+ let buf
+ try{
+  const res=await fetch('/'+song.id+'/'+keys[k]+'.wav',{signal})
  if(!res.ok)throw Error('音轨读取失败')
- let buf=await ctx.decodeAudioData(await res.arrayBuffer())
+  const bytes=await res.arrayBuffer()
+  if(id!==token)return
+  buf=await ctx.decodeAudioData(bytes)
+ }catch(err){
+  if(signal.aborted)return
+  throw err
+ }
  if(id!==token)return
  let l=buf.getChannelData(0),r=buf.getChannelData(1)
  if(k&&l.length!==N)throw Error('音轨长度不一致')
@@ -116,16 +127,49 @@ async function check(id){
  let d=await api(song.id+'/status');if(id!==token)return
  const b=$('split');b.disabled=true
  if(d.status==='ready'){
- b.textContent='载入六轨…'
- for(let k=1;k<7;k++){await pcm(k,id);if(id!==token)return}
- ready=true;mixer();setMode(1);b.textContent='✓ 六轨就绪';$('reset').disabled=false
+ try{
+  if(!guitarLoaded){
+   b.textContent='正在加载吉他…'
+   await pcm(1,id)
+   if(id!==token)return
+   guitarLoaded=true
+   if(!mix.length)mix=Array.from({length:6},(_,i)=>pendingMix[i]||{v:1,s:false,m:false})
+   const wanted=desiredMode
+   setMode(wanted===0?0:1)
+   desiredMode=wanted
+   $('tracks').textContent='吉他已可练习，其余声部正在后台加载。'
+  }
+  let next=2,count=peaks.filter(Boolean).length-1
+  const progress=()=>{b.textContent='吉他就绪 · '+count+'/6'}
+  progress()
+  async function worker(){
+   while(id===token&&next<7){
+    const k=next++
+    if(peaks[k])continue
+    await pcm(k,id)
+    if(id!==token)return
+    count++;progress()
+   }
+  }
+  const results=await Promise.allSettled([worker(),worker()])
+  if(id!==token)return
+  if(results.some(r=>r.status==='rejected'))throw Error('分轨加载失败')
+  ready=true;restoreMix({mix});setMode(desiredMode)
+  b.textContent='✓ 六轨就绪';$('reset').disabled=false
+ }catch(err){
+  if(id!==token)return
+  b.disabled=false;b.textContent='加载失败 · 重试'
+  message(err.message)
+ }
  }else if(['idle','error'].includes(d.status)){
  b.disabled=false;b.textContent=d.status==='idle'?'提取吉他 · 六轨分离':'分离失败 · 重试'
  if(d.status==='error')message('请查看本曲缓存目录的 analysis.log')
  }else{b.textContent=d.status;timer=setTimeout(()=>check(id),1200)}
 }
 async function load(d){
- persist();active=false;let id=++token;clearTimeout(timer);toggle(false);loaded=ready=false
+ persist();active=false;downloads?.abort();downloads=new AbortController()
+ guitarLoaded=false;pendingMix=[];desiredMode=1
+ let id=++token;clearTimeout(timer);toggle(false);loaded=ready=false
  if(node){send({dispose:true});node.port.onmessage=null;node.disconnect();node.port.close();node=null}
  if(!ctx){ctx=new AudioContext({sampleRate:sec});await ctx.audioWorklet.addModule('/engine.js')}
  if(id!==token)return
@@ -140,9 +184,9 @@ async function load(d){
  await pcm(0,id);if(id!==token)return
  const saved=await api(d.id+'/state');if(id!==token)return
  parts=saved.parts||[];showParts();tabs(false)
- loaded=true;$('length').textContent=fmt(N);setMode(0);region(false);$('speed').oninput();message('');apply(saved);await check(id);if(id!==token)return;if(ready&&saved.mix?.length)apply(saved);active=true;prevSave=''
+ loaded=true;$('length').textContent=fmt(N);setMode(0);region(false);$('speed').oninput();message('');apply(saved);active=true;prevSave='';await check(id)
 }
-$('split').onclick=async()=>{let id=token;$('split').disabled=true;await api(song.id+'/split','');if(token===id)check(id)}
+$('split').onclick=async()=>{let id=token;if($('split').textContent==='加载失败 · 重试')return check(id);$('split').disabled=true;await api(song.id+'/split','');if(token===id)check(id)}
 $('reset').onclick=()=>{mixer();setMode(3)}
 $('open').onclick=$('choose').onclick=()=>$('file').click()
 async function upload(f){
@@ -210,7 +254,7 @@ function opts(){
  draw();minis()
 }
 function snapshot(){
- return {A,B,loop,mode,mix:structuredClone(mix),controls:capture(),offset,hasGrid}
+ return {A,B,loop,mode:ready?mode:desiredMode,mix:structuredClone(mix.length?mix:pendingMix),controls:capture(),offset,hasGrid}
 }
 function persist(exit=false){
  if(!active||!song||!loaded)return
@@ -219,12 +263,7 @@ function persist(exit=false){
  prevSave=value
  fetch('/'+song.id+'/state',{method:'POST',headers:{'X-GuitarCoverLab':'1'},body:value,keepalive:exit&&value.length<18000}).then(r=>{if(!r.ok)throw Error()}).catch(()=>{prevSave='';message('保存状态失败')})
 }
-function apply(d,clip=false){
- restore({...defaults,...d.controls})
- offset=d.offset||0;hasGrid=!!d.hasGrid
- $('gridpanel').hidden=!hasGrid
- A=d.A??null;B=d.B??null
- if(ready){
+function restoreMix(d){
   mixer()
   document.querySelectorAll('.row').forEach((row,i)=>{
    let v=d.mix?.[i];if(!v)return
@@ -233,7 +272,17 @@ function apply(d,clip=false){
    row.children[4].value=Math.round(v.v*100);row.lastElementChild.previousElementSibling.textContent=row.children[4].value+'%'
   })
  }
- setMode(ready?d.mode??1:0);$('speed').oninput();opts()
+function apply(d,clip=false){
+ restore({...defaults,...d.controls})
+ offset=d.offset||0;hasGrid=!!d.hasGrid
+ $('gridpanel').hidden=!hasGrid
+ A=d.A??null;B=d.B??null
+ pendingMix=structuredClone(d.mix||[])
+ const wanted=pendingMix.length?d.mode??1:1
+ if(ready)restoreMix(d)
+ else if(guitarLoaded&&pendingMix.length)mix=structuredClone(pendingMix)
+ setMode(ready?wanted:guitarLoaded&&wanted!==0?1:0)
+ desiredMode=wanted;$('speed').oninput();opts()
  region(!!d.loop);seek(clip?A:d.pos||0)
 }
 function showParts(){
@@ -368,6 +417,6 @@ const library=await api('library')
 
 
 import {setup} from './ai.js'
-const assistant=setup({$,api,toggle,tabs,fmt,message,select:(a,b)=>{A=a;B=b;region(true,true)},context:()=>({id:song?.id,a:A,b:B,ready,settings:[$('channel').value,hasGrid?num('bpm')+' BPM '+$('meter').selectedOptions[0].text:'速度未知',$('tuning').value].join(' · ')})})
+const assistant=setup({$,api,toggle,tabs,fmt,message,select:(a,b)=>{A=a;B=b;region(true,true)},context:()=>({id:song?.id,a:A,b:B,ready:guitarLoaded,settings:[$('channel').value,hasGrid?num('bpm')+' BPM '+$('meter').selectedOptions[0].text:'速度未知',$('tuning').value].join(' · ')})})
 
 if(library.length)load(library.find(d=>d.id===localStorage.last)||library[0])
