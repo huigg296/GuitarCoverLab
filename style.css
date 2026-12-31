@@ -2,3 +2,13 @@
 @media(max-width:720px){.deck{padding:12px}.bar,.loop,.transport,.row{gap:4px;flex-wrap:wrap}.modes button,button{padding:7px}.modes button{font-size:12px}.title .disc,#hint,.transport label,nav small,.row small,footer{display:none}.row{padding:7px}.row b{width:52px;font-size:13px}.row input{width:65px}.clock strong{font-size:14px}#back{display:none}#speed{width:65px}.logo{font-size:19px}.title{gap:5px}#wave{height:130px}h1{font-size:19px}}
 
 [hidden]{display:none!important}.bar,.loop,.title,.sub{flex-wrap:wrap}.tools{display:flex;flex-wrap:wrap;align-items:center;padding:7px 14px;gap:7px;margin:8px 0;font-size:13px}.tools p{width:100%;color:#60736b;margin:4px}.tools button,.loop button,.sub button{padding:7px 9px}.tools input[type=number],select,dialog input,textarea{border:1px solid #d7dfd9;background:#f4f6f2;color:#183f37;font:inherit;padding:6px;border-radius:7px}.tools input[type=number]{width:85px}#every,#goal{width:56px}.tools input[type=range]{width:74px;vertical-align:middle}#channel{background:#284542;color:white;border:none}.chosen{background:#d2e8d9;color:#125343}.sub{gap:4px}#parts{padding:12px}.entry{display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:8px;border-bottom:1px solid #eee}.entry button{padding:7px;white-space:normal;overflow-wrap:anywhere}.entry button:first-child,#list .entry button:first-child{flex:1;text-align:left}#list .entry button{width:auto}.entry small{display:block;white-space:pre-wrap}.entry button:first-child{font-weight:650}dialog input:not([type=checkbox]),textarea{display:block;width:100%;max-width:none;margin:14px auto}dialog{max-height:85vh}#wave{height:145px}.deck{padding-block:14px}#parts:empty:after{content:'在主波形上拖出选区，点击「收藏片段」。';color:#637976}.tools label{white-space:nowrap}#hint{font-size:11px}.sub .chosen{font-weight:bold}#gridpanel{margin-top:10px}
+
+#assistant{padding:20px;border:1px solid #c7dfd7;background:#f6fbf9;border-radius:14px}
+.aihead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+#assistant textarea{width:100%;min-height:60px;margin:8px 0}
+#answers details{border-top:1px solid #c7dfd7;padding:12px 0;overflow-wrap:anywhere}
+#answers summary{cursor:pointer;font-weight:600}
+#answers p{white-space:pre-wrap;line-height:1.8}
+#answers pre{overflow:auto;background:#173835;color:#bcffe1;padding:16px;font:15px/1.6 Consolas,monospace;border-radius:10px}
+#answers button{margin:6px}
+#assistant small{color:#506960}

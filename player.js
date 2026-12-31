@@ -22,6 +22,7 @@ function seek(n){
 }
 function follow(){if(!drag&&(pos<left||pos>=left+N/zoom))left=clamp(pos-N/zoom*.14,0,N-N/zoom)}
 function region(on,jump=false){
+ if(loaded)assistant.update()
  if(!loaded)return
  if(on&&(A==null||B==null)){A=0;B=N}
  loop=on;send({loop,a:A,b:B})
@@ -267,6 +268,8 @@ $('editForm').onsubmit=e=>{
  $('edit').close();showParts();$('tabParts').click()
 }
 function tabs(on){
+ $('assistant').hidden=true
+ $('ask').classList.remove('on')
  $('parts').hidden=!on;$('tracks').hidden=on;$('reset').hidden=on
  $('tabMix').classList.toggle('chosen',!on);$('tabParts').classList.toggle('chosen',on)
  if(!on)minis()
@@ -360,6 +363,11 @@ window.addEventListener('pagehide',()=>persist(true))
 
 
 const library=await api('library')
+
+
+
+
+import {setup} from './ai.js'
+const assistant=setup({$,api,toggle,tabs,fmt,message,select:(a,b)=>{A=a;B=b;region(true,true)},context:()=>({id:song?.id,a:A,b:B,ready,settings:[$('channel').value,hasGrid?num('bpm')+' BPM '+$('meter').selectedOptions[0].text:'速度未知',$('tuning').value].join(' · ')})})
+
 if(library.length)load(library.find(d=>d.id===localStorage.last)||library[0])
-
-

@@ -1,3 +1,4 @@
+import jobs
 import practice
 from pathlib import Path
 import hashlib, threading, subprocess, json, os, sys, shutil, tempfile, re, time, webbrowser
@@ -82,15 +83,35 @@ class Handler(BaseHTTPRequestHandler):
     def handle_req(self):
         if self.headers.get('Host')!=URL[7:] or self.headers.get('Origin',URL)!=URL:return self.send_error(403)
         post=self.command=='POST'
+        # Preserve pending edits from pre-rename tabs without replacing newer sessions.
+        legacy=re.fullmatch('/([0-9a-f]{64})/state',self.path)
+        if post and legacy and self.headers.get('X-CoverLab')=='1':
+            p=DATA/legacy[1]
+            size=int(self.headers.get('Content-Length',0))
+            if not p.is_dir() or not 0<size<=2000000:return self.send_error(400)
+            snapshot=json.loads(self.rfile.read(size))
+            with lock:
+                if not p.is_dir():return self.send_error(404)
+                (p/'legacy-state.json').write_text(json.dumps(snapshot),encoding='utf8')
+                current=practice.state(p)
+                if not current.get('parts') and snapshot.get('parts'):
+                    current['parts']=snapshot['parts']
+                    practice.state(p,current)
+            return self.reply({})
         if post and self.headers.get('X-GuitarCoverLab')!='1':return self.send_error(403)
         url=self.path.split('?')[0]
         if url=='/upload' and post:return self.reply(upload(self))
         if url=='/library':
             return self.reply(sorted([info(f.parent) for f in DATA.glob('*/meta.json') if re.fullmatch('[a-f0-9]{64}',f.parent.name)],key=lambda item:-item['created']))
-        if url in ['/','/player.js','/engine.js','/style.css','/session.js']:
+        if url in ['/','/player.js','/engine.js','/style.css','/session.js','/ai.js']:
             return self.reply(ROOT/(url[1:] or 'index.html'),('text/html' if url=='/' else 'text/css' if url.endswith('css') else 'text/javascript')+'; charset=utf-8')
         m=re.fullmatch('/([0-9a-f]{64})/([A-Za-z.]+)',url)
         if m and (p:=DATA/m[1]).is_dir():
+            if m[2]=='assistant':
+                if not post:return self.reply(jobs.request(p))
+                size=int(self.headers.get('Content-Length',0))
+                if not 0<size<=16384:raise ValueError('Invalid size')
+                with lock:return self.reply(jobs.request(p,json.loads(self.rfile.read(size))))
             if post and m[2] in ('state','tempo','rename','remove','export'):
                 size=int(self.headers.get('Content-Length',0))
                 if not 0<=size<=2000000:raise ValueError('数据过大')
@@ -106,7 +127,7 @@ class Handler(BaseHTTPRequestHandler):
                         meta.with_suffix('.tmp').write_text(json.dumps(v),encoding='utf8')
                         meta.with_suffix('.tmp').replace(meta)
                     else:
-                        if info(p)['status'] not in ('ready','idle','error') or p.resolve()!=DATA.resolve()/p.name or not (p/'Original.wav').is_file() or d.get('id')!=p.name:raise ValueError('无法移除正在处理的歌曲')
+                        if jobs.busy(p) or info(p)['status'] not in ('ready','idle','error') or p.resolve()!=DATA.resolve()/p.name or not (p/'Original.wav').is_file() or d.get('id')!=p.name:raise ValueError('无法移除正在处理的歌曲')
                         practice.state(p,{})
                         shutil.rmtree(p)
                 return self.reply({})
@@ -135,6 +156,6 @@ if __name__=='__main__':
         with urllib.request.urlopen(URL+'/library',timeout=3) as r:
             if not isinstance(json.load(r),list):raise
         webbrowser.open(URL);sys.exit()
-    print('GuitarCoverLab v0.2',URL,flush=True)
+    print('GuitarCoverLab v0.3',URL,flush=True)
     if '--silent' not in sys.argv:webbrowser.open(URL)
     server.serve_forever()
