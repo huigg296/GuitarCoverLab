@@ -1,0 +1,19 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CoverLab · 吉他练习室</title><link rel="stylesheet" href="/style.css">
+<header><nav><b class="logo"><i>▮</i> CoverLab</b><small>v0.1</small><span class="spacer"></span><button id="history">曲库</button><button id="open">＋ 导入歌曲</button></nav></header>
+<main>
+<input type="file" hidden id="file" accept="audio/*,.flac,.m4a,.wav,.mp3">
+<section id="empty"><div class="disc"></div><h1>拖入一首歌，开始练琴</h1><p>FLAC · WAV · MP3 · M4A　音频仅在本机处理</p><button class="green" id="choose">选择音频文件</button></section>
+<div id="app" hidden>
+<div class="title"><div class="disc"></div><div class="meta"><h1 id="title"></h1><small id="detail"></small></div><span class="spacer"></span><button id="split" class="green">提取吉他 · 六轨分离</button></div>
+<section class="deck">
+<div class="bar"><div class="modes"><button data-mode="0">原曲</button><button data-mode="1">吉他独奏</button><button data-mode="2">去吉他</button><button data-mode="3">混音</button></div><span class="spacer"></span><button id="minus" title="缩小">−</button><span id="z">1×</span><button id="plus" title="放大">＋</button></div>
+<canvas id="wave"></canvas>
+<div id="rail"><div></div></div>
+<div class="transport"><button id="back" title="回到起点">|◀</button><button id="play" aria-label="播放">▶</button><div class="clock"><strong id="now">00:00.0</strong> / <span id="length"></span></div><span class="spacer"></span><label>保调变速</label><input type="range" id="speed" min="50" max="125" step="5" value="100"><button id="rate" title="恢复原速">100%</button></div>
+</section>
+<section class="loop"><button id="loop">↻　循环</button><button id="a" title="设置起点">A　--:--</button><button id="b" title="设置终点">B　--:--</button><button id="clear">清除</button><span class="spacer"></span><small id="hint">在波形上拖出练习段落</small></section>
+<div class="sub"><h2>分轨调音台</h2><small> S 独奏　 M 静音</small><span class="spacer"></span><button id="reset">重置混音</button></div>
+<section id="tracks"></section>
+<footer>空格　播放 / 暂停　　 G　原曲 / 吉他　　 L　循环　　 ← →　跳转 3 秒　　 A / B　设置端点</footer></div></main>
+<dialog id="lib"><button id="close">✕</button><h2>本地曲库</h2><div id="list"></div></dialog><div id="drop" hidden>松开以导入歌曲</div><div id="msg" hidden></div>
+<script type="module" src="/player.js"></script></html>
