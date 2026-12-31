@@ -1,3 +1,4 @@
+import practice
 from pathlib import Path
 import hashlib, threading, subprocess, json, os, sys, shutil, tempfile, re, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -9,7 +10,7 @@ ROOT=Path(__file__).resolve().parent
 ENV=Path(os.environ.get('COVERLAB_STEMS',ROOT.parent/'Stem Separation'))
 DATA=ROOT/'data'
 DATA.mkdir(exist_ok=True)
-PORT=8765
+PORT=int(os.getenv('COVERLAB_PORT','8765'))
 URL=f'http://127.0.0.1:{PORT}'
 tracks=['Guitar','Vocals','Bass','Drums','Piano','Other']
 pool=ThreadPoolExecutor(1)
@@ -18,6 +19,7 @@ states={}
 
 def info(p):
     d=json.loads((p/'meta.json').read_text(encoding='utf8'))
+    d['size']=sum(f.stat().st_size for f in p.glob('*.wav'))
     return dict(d,id=p.name,status='ready' if (p/'complete').exists() else states.get(p.name,'idle'))
 
 def separate(p):
@@ -67,7 +69,7 @@ def upload(r):
 class Handler(BaseHTTPRequestHandler):
     def reply(self,obj,mime='application/json',code=200):
         file=isinstance(obj,Path)
-        if not file:obj=json.dumps(obj).encode()
+        if not file and not isinstance(obj,bytes):obj=json.dumps(obj).encode()
         self.send_response(code)
         self.send_header('Content-Type',mime)
         self.send_header('Cache-Control','no-store')
@@ -85,10 +87,30 @@ class Handler(BaseHTTPRequestHandler):
         if url=='/upload' and post:return self.reply(upload(self))
         if url=='/library':
             return self.reply(sorted([info(f.parent) for f in DATA.glob('*/meta.json') if re.fullmatch('[a-f0-9]{64}',f.parent.name)],key=lambda item:-item['created']))
-        if url in ['/','/player.js','/engine.js','/style.css']:
+        if url in ['/','/player.js','/engine.js','/style.css','/session.js']:
             return self.reply(ROOT/(url[1:] or 'index.html'),('text/html' if url=='/' else 'text/css' if url.endswith('css') else 'text/javascript')+'; charset=utf-8')
         m=re.fullmatch('/([0-9a-f]{64})/([A-Za-z.]+)',url)
         if m and (p:=DATA/m[1]).is_dir():
+            if post and m[2] in ('state','tempo','rename','remove','export'):
+                size=int(self.headers.get('Content-Length',0))
+                if not 0<=size<=2000000:raise ValueError('数据过大')
+                d=json.loads(self.rfile.read(size) or b'{}')
+                if m[2]=='state':return self.reply(practice.state(p,d))
+                if m[2]=='tempo':return self.reply(practice.tempo(p))
+                if m[2]=='export':return self.reply(practice.export(p,d),'audio/wav')
+                with lock:
+                    if m[2]=='rename':
+                        meta=p/'meta.json'
+                        v=json.loads(meta.read_text(encoding='utf8'))
+                        v['title']=str(d['title']).strip()[:120] or v['title']
+                        meta.with_suffix('.tmp').write_text(json.dumps(v),encoding='utf8')
+                        meta.with_suffix('.tmp').replace(meta)
+                    else:
+                        if info(p)['status'] not in ('ready','idle','error') or p.resolve()!=DATA.resolve()/p.name or not (p/'Original.wav').is_file() or d.get('id')!=p.name:raise ValueError('无法移除正在处理的歌曲')
+                        practice.state(p,{})
+                        shutil.rmtree(p)
+                return self.reply({})
+            if m[2]=='state':return self.reply(practice.state(p))
             if m[2]=='split' and post:
                 with lock:
                     if info(p)['status'] in ('idle','error'):
@@ -113,6 +135,6 @@ if __name__=='__main__':
         with urllib.request.urlopen(URL+'/library',timeout=3) as r:
             if not isinstance(json.load(r),list):raise
         webbrowser.open(URL);sys.exit()
-    print('CoverLab v0.1',URL,flush=True)
+    print('CoverLab v0.2',URL,flush=True)
     if '--silent' not in sys.argv:webbrowser.open(URL)
     server.serve_forever()
