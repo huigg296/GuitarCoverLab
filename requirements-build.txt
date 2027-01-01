@@ -1,0 +1,6 @@
+pywebview==6.2.1
+numpy==2.6.0
+soundfile==0.14.0
+pyinstaller==6.22.3
+pillow==13.0.0
+resvg-py==0.6.0

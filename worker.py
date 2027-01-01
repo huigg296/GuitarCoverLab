@@ -9,6 +9,7 @@ weights=base.with_suffix('.ckpt')
 with weights.open('rb') as f:
     if hashlib.file_digest(f,'sha256').hexdigest()!='24e7d35ee9c64415673d3fd33e06a67cac2c103c5df6267ba1576459c775916e':raise ValueError('checksum')
 config=ConfigDict(yaml.load(base.with_suffix('.yaml').read_text(encoding='utf8'),Loader=SafeLoaderWithTuple))
+if not torch.cuda.is_available():raise RuntimeError('需要支持 CUDA 的 NVIDIA 显卡和分轨运行库')
 device=torch.device('cuda:0')
 print(torch.cuda.get_device_name(0))
 model=get_model_from_config('bs_roformer',config)

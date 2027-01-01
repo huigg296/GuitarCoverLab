@@ -19,3 +19,8 @@ Cache/
 Runtime/
 Models/
 experiments/
+
+build/
+dist/
+*.spec
+brand.ico

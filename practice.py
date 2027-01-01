@@ -3,13 +3,41 @@ import sqlite3,json,tempfile,subprocess
 import numpy as np
 import soundfile as sf
 
-def state(folder,value=None):
-    with closing(sqlite3.connect(folder.parent/'practice.sqlite')) as db, db:
+class Conflict(ValueError):
+    pass
+
+def transact(folder,value=None,revision=None):
+    with closing(sqlite3.connect(folder.parent/'practice.sqlite',timeout=8)) as db, db:
         db.execute('create table if not exists practice(id text primary key, value text)')
+        db.execute('create table if not exists revisions(id text primary key, rev integer)')
+        if value is not None:db.execute('begin immediate')
+        else:db.execute('begin')
+        row=db.execute('select rev from revisions where id=?',(folder.name,)).fetchone()
+        rev=row[0] if row else 0
         if value is not None:
+            if revision is not None and revision!=rev:raise Conflict('练习记录已更新')
+            rev+=1
             db.execute('insert or replace into practice values(?,?)',(folder.name,json.dumps(value)))
-        row=db.execute('select value from practice where id=?',(folder.name,)).fetchone()
-        return json.loads(row[0]) if row else {}
+            db.execute('insert or replace into revisions values(?,?)',(folder.name,rev))
+        else:
+            row=db.execute('select value from practice where id=?',(folder.name,)).fetchone()
+            value=json.loads(row[0]) if row else {}
+        return dict(state=value,revision=rev)
+
+def state(folder,value=None):
+    return transact(folder,value)['state']
+
+def revision(folder):
+    with closing(sqlite3.connect(folder.parent/'practice.sqlite')) as db:
+        row=db.execute('select rev from revisions where id=?',(folder.name,)).fetchone()
+        return row[0] if row else 0
+
+def read(folder):
+    return transact(folder)
+
+def write(folder,value,revision):
+    if type(revision)!=int:raise ValueError('需要版本号')
+    return transact(folder,value,revision)['revision']
 
 def tempo(folder):
     # Spectral flux at 200 Hz, comb search over subdivision and half-time candidates.
@@ -60,7 +88,7 @@ def export(folder,d):
         if speed!=1:
             dst=tmp+'/practice.wav'
             for effect in ['rubberband=tempo=','atempo=']:
-                if not subprocess.run(['ffmpeg','-loglevel','error','-y','-i',src,'-af',effect+str(speed),'-c:a','pcm_f32le',dst]).returncode:break
+                if not subprocess.run(['ffmpeg','-loglevel','error','-y','-i',src,'-af',effect+str(speed),'-c:a','pcm_f32le',dst],creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0)).returncode:break
             else:raise ValueError('变速导出失败')
             src=dst
         with open(src,'rb') as f:return f.read()

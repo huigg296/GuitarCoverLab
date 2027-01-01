@@ -1,4 +1,4 @@
 @echo off
 cd /d "%~dp0"
-"..\Stem Separation\Runtime\Scripts\python.exe" server.py
+python desktop.py
 if errorlevel 1 pause

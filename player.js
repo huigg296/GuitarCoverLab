@@ -14,7 +14,7 @@ window.onunhandledrejection=e=>message(e.reason.message)
 function send(d){node?.port.postMessage(d)}
 function toggle(v=!play){
  if(!loaded)return
- if(v){assistant.stop();ctx.resume();if(pos>=N)seek(loop?A:0)}
+ if(v){stop();ctx.resume();if(pos>=N)seek(loop?A:0)}
  if(!v)light(-1)
  play=v;send({play});progress();$('play').classList.toggle('playing',v);$('play').ariaLabel=v?'暂停':'播放'
 }
@@ -33,7 +33,7 @@ function region(on,jump=false){
  if(on&&(A==null||B==null)){A=0;B=N}
  if(focused&&selected()){left=A;zoom=N/(B-A)}
  else if(focused){focused=false;left=0;zoom=1}
- updateTitle();assistant.update()
+ updateTitle()
  if(on!==loop)round=0
  loop=on;send({loop,a:A,b:B})
  if(loop&&(jump||pos<A||pos>=B))seek(A)
@@ -135,7 +135,7 @@ function progress(){
 }
 function draw(){
  if(!loaded||!N)return
- const compact=!$('assistant').hidden
+ const compact=false
  const span=N/zoom,hasRange=selected(),meter=num('meter'),beat=period()
  const grid=hasGrid&&$('grid').checked
  const v=peaks[mode===1?1:0]?.[$('channel').value]
@@ -351,7 +351,7 @@ async function check(id){
  }else{b.textContent=d.status;timer=setTimeout(()=>check(id),1200)}
 }
 async function load(d){
- clearTimeout(seekTimer);persist();active=false;assistant.close();downloads?.abort()
+ clearTimeout(seekTimer);persist();active=false;stop();downloads?.abort()
  for(const el of document.querySelectorAll(':popover-open'))el.hidePopover()
  focused=false;prior=null;chosenId=null;round=0;drag=pan=null
  $('tabParts').disabled=true;$('app').inert=true;$('split').hidden=false;downloads=new AbortController()
@@ -379,7 +379,10 @@ async function load(d){
  let saved
  try{
   await pcm(0,id);if(id!==token)return
-  saved=await api(d.id+'/state');if(id!==token)return
+  const current=await api(d.id+'/state');if(id!==token)return
+  saved=current.state
+  session={revision:current.revision,base:structuredClone(saved.parts||[]),pending:false,blocked:false}
+  $('records').hidden=!d.records
  }catch(error){
   if(id===token){$('app').hidden=true;$('app').inert=false;$('empty').hidden=false;message('载入失败，请从曲库重试')}
   return
@@ -392,7 +395,7 @@ async function load(d){
  active=true;prevSave='';await check(id)
 
 }
-$('split').onclick=async()=>{let id=token;if($('split').textContent==='加载失败 · 重试')return check(id);$('split').disabled=true;await api(song.id+'/split','');if(token===id)check(id)}
+$('split').onclick=async()=>{let id=token;if($('split').textContent==='加载失败 · 重试')return check(id);$('split').disabled=true;try{await api(song.id+'/split','');if(token===id)check(id)}catch(e){if(token===id){$('split').disabled=false;message(e.message)}}}
 $('reset').onclick=()=>{mixer();setMode(3)}
 $('open').onclick=$('choose').onclick=()=>$('file').click()
 async function upload(f){
@@ -472,7 +475,7 @@ function gesture(e){
  const raw=sample(e),unit=N/zoom/canvas.clientWidth
  const a=Math.abs(raw-A),b=Math.abs(raw-B)
  if(Math.min(a,b)<=10*unit)return a<b?'a':'b'
- const top=!$('assistant').hidden?6:focused?14:48
+ const top=false?6:focused?14:48
  if(raw>A&&raw<B&&Math.abs(e.clientY-canvas.getBoundingClientRect().top-top)<=9)return 'move'
  return 'pan'
 }
@@ -587,13 +590,56 @@ function opts(){
 function snapshot(){
  return {A,B,loop,mode:ready?mode:desiredMode,mix:structuredClone(mix.length?mix:pendingMix),controls:{...capture(),metro},offset,hasGrid}
 }
-function persist(exit=false){
- if(!active||!song||!loaded)return
- const value=JSON.stringify({...snapshot(),pos,parts,focused,chosenId})
- if(value===prevSave)return
- prevSave=value
- fetch('/'+song.id+'/state',{method:'POST',headers:{'X-GuitarCoverLab':'1'},body:value,keepalive:exit&&value.length<18000}).then(r=>{if(!r.ok)throw Error()}).catch(()=>{prevSave='';message('保存状态失败')})
+let session
+const client=crypto.randomUUID()
+function syncParts(remote){
+ if(session.pending||session.blocked||remote.revision<=session.revision)return
+ // Only absorb additions when all previously known clips are unchanged.
+ const same=session.base.every((clip,i)=>JSON.stringify(clip)===JSON.stringify(remote.parts[i]))
+ if(!same){
+  session.blocked=true
+  message('其他窗口已修改片段，已暂停保存。请重新打开歌曲')
+  return
+ }
+ const additions=remote.parts.slice(session.base.length)
+ session.revision=remote.revision
+ session.base=structuredClone(remote.parts)
+ if(additions.length){parts.push(...additions);showParts();draw()}
 }
+async function heartbeat(){
+ if(!active||!session||session.busy||session.blocked)return
+ const s=session
+ s.busy=true
+ try{
+  const remote=await api('heartbeat',JSON.stringify({client,song:song.id,revision:s.revision,
+   position:Math.round(pos),a:A,b:B,play,loop,mode,speed:num('speed')/100,channel:$('channel').value}))
+  if(active&&s===session&&remote.parts)syncParts(remote)
+ }catch{/* retry on next heartbeat */}finally{s.busy=false}
+}
+async function persist(exit=false){
+ if(!active||!song||!loaded||!session||session.blocked)return
+ const s=session
+ const state={...snapshot(),pos,parts:structuredClone(parts),focused,chosenId}
+ const value=JSON.stringify(state)
+ if(value===prevSave)return
+ if(s.pending){s.again=true;return}
+ s.pending=true
+ prevSave=value
+ try{
+  const body=JSON.stringify({revision:s.revision,state})
+  const r=await fetch('/'+song.id+'/state',{method:'POST',headers:{'X-GuitarCoverLab':'1'},body,keepalive:exit&&body.length<60000})
+  if(!r.ok)throw Error()
+  s.revision=(await r.json()).revision
+  s.base=state.parts
+ }catch{
+  if(s===session){prevSave='';message('保存未完成，正在重新同步');setTimeout(heartbeat,0)}
+ }finally{
+  s.pending=false
+  if(s===session&&s.again){s.again=false;setTimeout(()=>persist(),100)}
+ }
+}
+setInterval(heartbeat,900)
+window.addEventListener('pagehide',()=>fetch('/heartbeat',{method:'POST',headers:{'X-GuitarCoverLab':'1'},body:JSON.stringify({client,closed:true}),keepalive:true}))
 function restoreMix(d){
   mixer()
   document.querySelectorAll('.row').forEach((row,i)=>{
@@ -724,10 +770,10 @@ $('download').onclick=async()=>{
  downloadBlob(await res.blob(),name+'-'+body.channel+'-'+body.speed+'x.wav');message('已生成 WAV')
 }
 function footprint(bytes){
- $('footprint').textContent='此浏览器 · '+(bytes/1024**2).toFixed(1)+' MiB / 2 GiB'
+ $('footprint').textContent='本机 · '+(bytes/1024**2).toFixed(1)+' MiB / 2 GiB'
 }
 $('purge').onclick=async()=>{
- if(!confirm('只清空此浏览器下载的音频副本？服务器曲库、收藏和分析记录会保留。'))return
+ if(!confirm('只清空本机缓存的音频副本？服务器曲库、收藏和分析记录会保留。'))return
  try{footprint(await clearAudio())}catch{message('无法访问浏览器缓存')}
 }
 function cover(box,d){
@@ -769,6 +815,7 @@ $('history').onclick=async()=>{
 }
 setInterval(persist,1800)
 window.addEventListener('pagehide',()=>persist(true))
+document.addEventListener('visibilitychange',()=>{if(document.hidden)persist(true)})
 
 
 const library=await api('library')
@@ -777,7 +824,23 @@ reconcile(library).catch(()=>{})
 
 
 
-import {setup} from './ai.js'
-const assistant=setup({$,api,toggle,draw,fmt,message,select:(a,b)=>{$('chat').hidePopover();A=a;B=b;prior=null;focused=true;region(true,true)},context:()=>({id:song?.id,a:A,b:B,ready:guitarLoaded,settings:[$('channel').value,hasGrid?num('bpm')+' BPM '+num('meter')+' 拍/小节':'速度未知',$('tuning').value].join(' · ')})})
+import {stop,openRecords} from './records.js'
+$('records').onclick=()=>openRecords(song.id,{$,api,fmt,toggle,select:(a,b)=>{A=a;B=b;prior=null;focused=true;region(true,true)}})
 
 if(library.length)load(library.find(d=>d.id===localStorage.last)||library[0])
+
+function desktopOptions(){
+ const bridge=window.pywebview?.api
+ if(!bridge?.locations)return
+ $('locations').hidden=false
+ const display=async()=>{$('paths').textContent=await bridge.locations()}
+ display()
+ for(const name of ['libraryPath','stemsPath','migrate'])$(name).onclick=async()=>{
+  if(name==='migrate'&&!confirm('请选择旧版 data 目录。将歌曲、封面和练习记录复制到当前曲库，已有歌曲跳过。完成后重启软件。'))return
+  const result=await bridge.choose(name)
+  if(result)alert(result)
+  display()
+ }
+}
+window.addEventListener('pywebviewready',desktopOptions)
+desktopOptions()
