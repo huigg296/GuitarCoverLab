@@ -23,6 +23,10 @@ async function report(result){await fetch('/result',{method:'POST',body:result})
 async function run(){
  await until(()=>$('split').hidden,'stems')
  await until(()=>document.querySelector('#artwork img')?.naturalWidth===600,'player cover')
+ const logo=document.querySelector('nav .logo')
+ await logo.decode()
+ ok(logo.currentSrc===document.querySelector('link[rel=icon]').href&&logo.clientWidth===32,'shared brand icon')
+ ok(document.querySelector('nav strong').textContent==='GuitarCoverLab','wordmark')
  const click=id=>$(id).click()
  const wave=$('wave')
  wave.setPointerCapture=()=>{}
