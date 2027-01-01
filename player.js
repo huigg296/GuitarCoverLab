@@ -204,7 +204,12 @@ $('minus').onclick=()=>chooseZoom(.5)
 $('all').onclick=()=>{$('extra').hidePopover();outside(true)}
 $('slower').onclick=()=>{$('speed').value=num('speed')-5;$('speed').oninput()}
 $('faster').onclick=()=>{$('speed').value=num('speed')+5;$('speed').oninput()}
-$('clicker').onclick=()=>{$('metro').checked=!$('metro').checked;$('metro').onchange()}
+let metro=false
+$('clicker').onclick=()=>{
+ metro=!metro
+ if(metro&&!hasGrid){hasGrid=true;message('默认 120 BPM，点击 BPM 可校准')}
+ opts()
+}
 $('mixbox').ontoggle=minis
 function stepPart(dir){
  const i=parts.indexOf(current())
@@ -420,13 +425,15 @@ window.onkeydown=e=>{
 let parts=[],offset=0,hasGrid=false,prevSave='',pending=null,editing=null,levels=[],active=false
 const defaults=capture(), num=id=>Number($(id).value),period=()=>sec*60/clamp(num('bpm'),25,400)
 function opts(){
- round=0;send({opts:{ch:$('channel').value,period:period(),origin:offset,meter:num('meter'),metro:$('metro').checked,level:num('level')/200,pre:num('pre'),gap:num('gap')*sec,inc:num('inc')/100,every:clamp(num('every'),1,99),goal:clamp(num('goal'),50,125)/100}})
+ round=0;send({opts:{ch:$('channel').value,period:period(),origin:offset,meter:num('meter'),metro,level:num('level')/200,pre:num('pre'),gap:num('gap')*sec,inc:num('inc')/100,every:clamp(num('every'),1,99),goal:clamp(num('goal'),50,125)/100}})
  $('tempo').textContent=hasGrid?num('bpm')+' BPM':'分析节拍'
- $('clicker').classList.toggle('on',$('metro').checked)
+ $('clicker').classList.toggle('on',metro)
+ $('clicker').setAttribute('aria-pressed',String(metro))
+ $('clicker').title=metro?'关闭节拍器':'开启节拍器'
  draw();minis()
 }
 function snapshot(){
- return {A,B,loop,mode:ready?mode:desiredMode,mix:structuredClone(mix.length?mix:pendingMix),controls:capture(),offset,hasGrid}
+ return {A,B,loop,mode:ready?mode:desiredMode,mix:structuredClone(mix.length?mix:pendingMix),controls:{...capture(),metro},offset,hasGrid}
 }
 function persist(exit=false){
  if(!active||!song||!loaded)return
@@ -445,6 +452,7 @@ function restoreMix(d){
   })
  }
 function apply(d,clip=false){
+ metro=!!d.controls?.metro
  restore({...defaults,...d.controls})
  balance()
  offset=d.offset||0;hasGrid=!!d.hasGrid
@@ -528,7 +536,7 @@ function balance(){
 $('music').oninput=$('level').oninput=balance
 for(let k of inputs)if(!['speed','level','music'].includes(k))$(k).onchange=()=>{
  if($(k).type==='number')$(k).value=clamp(num(k),+$(k).min,+$(k).max)
- if((k==='metro'||k==='pre')&&!hasGrid){hasGrid=true;message('默认 120 BPM，点击重测可分析歌曲')}
+ if(k==='pre'&&!hasGrid){hasGrid=true;message('默认 120 BPM，点击重测可分析歌曲')}
  opts();region(loop)
 }
 function quant(n){

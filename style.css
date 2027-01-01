@@ -66,8 +66,10 @@ canvas{display:block;width:100%;touch-action:none}
 .transport{height:clamp(94px,14.7vh,136px)}
 .primary{gap:clamp(12px,2.2vw,35px)}
 .primary .icon{width:23px;height:23px}
-#loop.on,#star.on{color:var(--green);background:transparent}
-#loop.on{background:var(--pale);border-radius:50%}
+#loop.on,#clicker.on,#star.on{color:var(--green);background:transparent}
+.primary :is(#loop,#clicker){border-radius:50%}
+.primary :is(#loop,#clicker):not(.on):hover{background:#e9ece6;color:var(--ink)}
+.primary :is(#loop,#clicker).on{background:var(--pale);color:var(--green)}
 #play{width:68px;height:68px;padding:0}
 #play .icon{width:29px;height:29px}
 #play:not(.playing) .pause,#play.playing .play{display:none}

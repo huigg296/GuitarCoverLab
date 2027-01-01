@@ -35,6 +35,7 @@ async function run(){
   ok($('markers').children.length===1&&focused(),'restore clip')
   ok($('speed').value==='65'&&$('channel').value==='R','restore settings')
   ok($('music').value==='50'&&$('levelValue').value==='100%','restore volume')
+  ok($('clicker').ariaPressed==='true','restore metronome')
   click('tabParts');document.querySelector('#parts .entry button:last-child').click()
   window.confirm=()=>true
   click('removePart')
@@ -74,10 +75,18 @@ async function run(){
   $(id).value=val;$(id).dispatchEvent(new Event('input'))
   ok($(id+'Value').value===val+'%','live volume')
  }
+ ok(!$('options').querySelector('#metro'),'no duplicate switch')
+ const bg=id=>getComputedStyle($(id)).backgroundColor
+ const off=bg('clicker')
+ click('clicker');await wait(250)
+ ok($('clicker').ariaPressed==='true'&&bg('clicker')===bg('loop')&&bg('clicker')!==off,'metronome highlight')
  click('star');$('partTitle').value='Loop';$('editForm').requestSubmit()
  ok($('markers').children.length===1,'create bookmark')
+ click('clicker');await wait(250)
+ ok($('clicker').ariaPressed==='false'&&bg('clicker')===off,'metronome off')
  click('clear');click('faster')
  $('markers').firstChild.click()
+ ok($('clicker').ariaPressed==='true','recall metronome')
  ok(focused()&&$('rate').textContent==='65%','recall marker')
  const y=$('play').getBoundingClientRect().y
  click('ask')
