@@ -15,13 +15,14 @@ function send(d){node?.port.postMessage(d)}
 function toggle(v=!play){
  if(!loaded)return
  if(v){assistant.stop();ctx.resume();if(pos>=N)seek(loop?A:0)}
+ if(!v)light(-1)
  play=v;send({play});progress();$('play').classList.toggle('playing',v);$('play').ariaLabel=v?'暂停':'播放'
 }
 function seek(n){
  clearTimeout(seekTimer)
  pos=Math.round(clamp(n,0,N))
  if(loop&&(pos<A||pos>=B))pos=A
- round=0;send({seek:pos});follow();draw()
+ light(-1);round=0;send({seek:pos});follow();draw()
 }
 function follow(){if(focused&&!loop&&(pos<A||pos>=B))outside(true)
  if(!focused&&!drag&&!pan&&(pos<left||pos>=left+N/zoom))left=clamp(pos-N/zoom*.14,0,N-N/zoom)}
@@ -334,6 +335,7 @@ async function load(d){
   if(id!==token)return
   if(data.rate){round=0;setSpeed(Math.round(data.rate*100));return}
   if(!play)return
+  if(data.pulse!==undefined)return light(data.pulse,data.pre)
   round=data.count||0;pos=data.pos
   if(!data.play)toggle(false)
   follow();draw()
@@ -424,8 +426,44 @@ window.onkeydown=e=>{
 }
 let parts=[],offset=0,hasGrid=false,prevSave='',pending=null,editing=null,levels=[],active=false
 const defaults=capture(), num=id=>Number($(id).value),period=()=>sec*60/clamp(num('bpm'),25,400)
+let taps=[]
+function light(index,pre=false){
+ $('countIn').hidden=!pre
+ if(pre)$('countIn').textContent='预备  '+(index+1)+' / '+num('meter')
+ Array.from($('dots').children).forEach((dot,i)=>dot.classList.toggle('lit',i===index))
+}
+function rhythm(){
+ const pattern=$('pattern').value.padEnd(num('meter'),'1').slice(0,num('meter'))
+ $('pattern').value=pattern
+ $('accent').checked=pattern[0]==='2'
+ const dots=$('dots')
+ if(dots.dataset.pattern===pattern)return
+ dots.dataset.pattern=pattern
+ dots.replaceChildren()
+ Array.from(pattern,(tone,i)=>{
+  const dot=button(dots,i+1,()=>{
+   const next=String((Number(tone)+2)%3)
+   $('pattern').value=pattern.slice(0,i)+next+pattern.slice(i+1)
+   hasGrid=true;opts()
+   dots.children[i].focus()
+  })
+  dot.dataset.tone=tone
+  dot.title='第 '+(i+1)+' 拍 · '+['静音','普通','重音'][tone]+'，点击切换'
+  dot.ariaLabel=dot.title
+ })
+}
+$('tap').onclick=()=>{
+ const now=performance.now()
+ if(now-taps.at(-1)>2500)taps=[]
+ taps.push(now);taps=taps.slice(-8)
+ if(taps.length<2)return
+ $('bpm').value=clamp(Math.round(60000*(taps.length-1)/(now-taps[0])*100)/100,25,400)
+ $('bpm').onchange()
+}
 function opts(){
- round=0;send({opts:{ch:$('channel').value,period:period(),origin:offset,meter:num('meter'),metro,level:num('level')/200,pre:num('pre'),gap:num('gap')*sec,inc:num('inc')/100,every:clamp(num('every'),1,99),goal:clamp(num('goal'),50,125)/100}})
+ rhythm()
+ if(!metro&&$('countIn').hidden)light(-1)
+ round=0;send({opts:{ch:$('channel').value,period:period(),origin:offset,meter:num('meter'),metro,level:num('level')/200,bars:num('bars'),repeatPre:$('repeatPre').checked,div:num('division'),pattern:Array.from($('pattern').value,Number),gap:num('gap')*sec,inc:num('inc')/100,every:clamp(num('every'),1,99),goal:clamp(num('goal'),50,125)/100}})
  $('tempo').textContent=hasGrid?num('bpm')+' BPM':'分析节拍'
  $('clicker').classList.toggle('on',metro)
  $('clicker').setAttribute('aria-pressed',String(metro))
@@ -453,7 +491,9 @@ function restoreMix(d){
  }
 function apply(d,clip=false){
  metro=!!d.controls?.metro
+ taps=[]
  restore({...defaults,...d.controls})
+ if(!d.controls?.bars&&Number(d.controls?.pre)>0)$('bars').value='1'
  balance()
  offset=d.offset||0;hasGrid=!!d.hasGrid
  if(!clip){focused=!!d.focused;chosenId=d.chosenId||null}
@@ -519,15 +559,15 @@ async function analyze(){
  try{
   const result=await api(song.id+'/tempo','')
   if(t!==token)return
-  $('bpm').value=result.bpm;offset=Math.round(result.offset*sec);hasGrid=true
+  $('bpm').value=result.bpm;offset=Math.round(result.offset*sec)%period();hasGrid=true
   $('gridpanel').showPopover();opts();region(loop)
   message('已估算固定速度网格，可手动校准强拍')
  }finally{$('beats').disabled=false;opts()}
 }
 $('beats').onclick=()=>{if(!hasGrid)return analyze();$('gridpanel').togglePopover()}
 $('reanalyze').onclick=analyze
-for(const [id,factor] of [['half',.5],['twice',2]])$(id).onclick=()=>{$('bpm').value=clamp(num('bpm')*factor,25,400);opts();region(loop)}
-$('origin').onclick=()=>{offset=Math.round(pos)%(period()*num('meter'));opts()}
+for(const [id,factor] of [['half',.5],['twice',2]])$(id).onclick=()=>{hasGrid=true;$('bpm').value=clamp(num('bpm')*factor,25,400);opts();region(loop)}
+$('origin').onclick=()=>{hasGrid=true;offset=Math.round(pos);opts()}
 $('early').onclick=()=>{offset-=441;opts()};$('late').onclick=()=>{offset+=441;opts()}
 function balance(){
  for(const k of ['level','music'])$(k+'Value').value=num(k)+'%'
@@ -536,7 +576,8 @@ function balance(){
 $('music').oninput=$('level').oninput=balance
 for(let k of inputs)if(!['speed','level','music'].includes(k))$(k).onchange=()=>{
  if($(k).type==='number')$(k).value=clamp(num(k),+$(k).min,+$(k).max)
- if(k==='pre'&&!hasGrid){hasGrid=true;message('默认 120 BPM，点击重测可分析歌曲')}
+ if(k==='accent')$('pattern').value=($(k).checked?'2':'1')+$('pattern').value.slice(1)
+ if(['bpm','meter','accent','division','bars'].includes(k))hasGrid=true
  opts();region(loop)
 }
 function quant(n){
@@ -606,6 +647,6 @@ reconcile(library).catch(()=>{})
 
 
 import {setup} from './ai.js'
-const assistant=setup({$,api,toggle,draw,fmt,message,select:(a,b)=>{$('chat').hidePopover();A=a;B=b;prior=null;focused=true;region(true,true)},context:()=>({id:song?.id,a:A,b:B,ready:guitarLoaded,settings:[$('channel').value,hasGrid?num('bpm')+' BPM '+$('meter').selectedOptions[0].text:'速度未知',$('tuning').value].join(' · ')})})
+const assistant=setup({$,api,toggle,draw,fmt,message,select:(a,b)=>{$('chat').hidePopover();A=a;B=b;prior=null;focused=true;region(true,true)},context:()=>({id:song?.id,a:A,b:B,ready:guitarLoaded,settings:[$('channel').value,hasGrid?num('bpm')+' BPM '+num('meter')+' 拍/小节':'速度未知',$('tuning').value].join(' · ')})})
 
 if(library.length)load(library.find(d=>d.id===localStorage.last)||library[0])

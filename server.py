@@ -177,6 +177,6 @@ if __name__=='__main__':
         with urllib.request.urlopen(URL+'/library',timeout=3) as r:
             if not isinstance(json.load(r),list):raise
         webbrowser.open(URL);sys.exit()
-    print('GuitarCoverLab v0.4.2',URL,flush=True)
+    print('GuitarCoverLab v0.4.3',URL,flush=True)
     if '--silent' not in sys.argv:webbrowser.open(URL)
     server.serve_forever()

@@ -36,6 +36,7 @@ async function run(){
   ok($('speed').value==='65'&&$('channel').value==='R','restore settings')
   ok($('music').value==='50'&&$('levelValue').value==='100%','restore volume')
   ok($('clicker').ariaPressed==='true','restore metronome')
+  ok($('pattern').value==='201'&&$('division').value==='3'&&$('bars').value==='1','restore rhythm')
   click('tabParts');document.querySelector('#parts .entry button:last-child').click()
   window.confirm=()=>true
   click('removePart')
@@ -77,6 +78,11 @@ async function run(){
  }
  ok(!$('options').querySelector('#metro'),'no duplicate switch')
  const bg=id=>getComputedStyle($(id)).backgroundColor
+ for(const [id,v] of [['meter',3],['division',3],['bars',1]]){
+  $(id).value=v;$(id).dispatchEvent(new Event('change'))
+ }
+ $('dots').children[1].click()
+ ok($('pattern').value==='201','beat mute')
  const off=bg('clicker')
  click('clicker');await wait(250)
  ok($('clicker').ariaPressed==='true'&&bg('clicker')===bg('loop')&&bg('clicker')!==off,'metronome highlight')

@@ -46,7 +46,7 @@
 <section class="overview"><canvas id="rail" aria-label="全曲波形，点击定位，拖动浏览"></canvas><div id="markers"></div></section>
 <section class="transport">
 <div class="pace"><button id="slower" title="减速"><svg aria-hidden="true" class="icon minus"><use href="#i-minus"/></svg></button><button id="rate" title="恢复原速">100%</button><button id="faster" title="加速"><svg aria-hidden="true" class="icon plus"><use href="#i-plus"/></svg></button><input aria-label="保调变速" type="range" id="speed" min="50" max="125" step="5" value="100"></div>
-<div class="primary"><button id="loop" title="循环 L"><svg aria-hidden="true" class="icon loop"><use href="#i-loop"/></svg></button><button id="prev" title="上一片段，未收藏时前移选区"><svg aria-hidden="true" class="icon prev"><use href="#i-prev"/></svg></button><button id="play" aria-label="播放"><svg aria-hidden="true" class="icon play"><use href="#i-play"/></svg> <svg aria-hidden="true" class="icon pause"><use href="#i-pause"/></svg></button><button id="next" title="下一片段，未收藏时后移选区"><svg aria-hidden="true" class="icon next"><use href="#i-next"/></svg></button><button aria-label="节拍器" id="clicker" aria-pressed="false" title="节拍器"><svg aria-hidden="true" class="icon beat"><use href="#i-beat"/></svg></button></div>
+<div class="primary"><output id="countIn" hidden></output><button id="loop" title="循环 L"><svg aria-hidden="true" class="icon loop"><use href="#i-loop"/></svg></button><button id="prev" title="上一片段，未收藏时前移选区"><svg aria-hidden="true" class="icon prev"><use href="#i-prev"/></svg></button><button id="play" aria-label="播放"><svg aria-hidden="true" class="icon play"><use href="#i-play"/></svg> <svg aria-hidden="true" class="icon pause"><use href="#i-pause"/></svg></button><button id="next" title="下一片段，未收藏时后移选区"><svg aria-hidden="true" class="icon next"><use href="#i-next"/></svg></button><button aria-label="节拍器" id="clicker" aria-pressed="false" title="节拍器"><svg aria-hidden="true" class="icon beat"><use href="#i-beat"/></svg></button></div>
 <div class="actions"><button id="star" title="收藏片段"><svg aria-hidden="true" class="icon mark"><use href="#i-mark"/></svg></button><button id="ask"><svg aria-hidden="true" class="icon ai"><use href="#i-ai"/></svg> <span>问这一段</span></button></div>
 </section>
 <footer><button id="beats"><svg aria-hidden="true" class="icon beat"><use href="#i-beat"/></svg> <span id="tempo">分析节拍</span></button>
@@ -57,19 +57,26 @@
 </div></main>
 <section popover id="book"><div class="heading"><h2>我的片段</h2><small id="trackInfo"></small><button popovertarget="book"><svg aria-hidden="true" class="icon x"><use href="#i-x"/></svg></button></div><div id="parts"></div></section>
 <section popover id="mixbox"><div class="heading"><h2>分轨调音台</h2><small>S 独奏　 M 静音</small><button id="reset">重置混音</button><button popovertarget="mixbox"><svg aria-hidden="true" class="icon x"><use href="#i-x"/></svg></button></div><div id="tracks"></div></section>
-<section popover id="gridpanel"><div class="heading"><h2>节拍与吸附</h2><button popovertarget="gridpanel"><svg aria-hidden="true" class="icon x"><use href="#i-x"/></svg></button></div><div class="fields"><label>BPM <input id="bpm" type="number" min="25" max="400" step=".01" value="120"></label>
-<button id="half">÷2</button><button id="twice">×2</button>
-<select id="meter" aria-label="拍号"><option value="4">4/4</option><option value="3">3/4</option><option value="6">6/8</option><option value="5">5/4</option></select>
-<button id="origin">当前位置设为强拍</button>
+<section popover id="gridpanel"><div class="heading"><h2>节拍与吸附</h2><button popovertarget="gridpanel"><svg aria-hidden="true" class="icon x"><use href="#i-x"/></svg></button></div><div class="fields">
 <button id="early">−10ms</button><button id="late">+10ms</button>
 <label><input id="grid" type="checkbox" checked>网格</label>
 <select id="snap" aria-label="吸附"><option value="0">自由选区</option><option value="-1">吸附小节</option><option value="1">吸附拍</option><option value="2">半拍</option><option value="4">¼ 拍</option></select>
-<button id="reanalyze">重测</button></div></section>
+<button popovertarget="options">调整 BPM 与节拍</button><button id="reanalyze">重测</button></div></section>
 <section popover id="options"><div class="heading"><h2>练习设置</h2><button popovertarget="options"><svg aria-hidden="true" class="icon x"><use href="#i-x"/></svg></button></div><div class="fields"><div class="balance">
 <label>节拍音量 <input type="range" id="level" value="30"><output for="level" id="levelValue">30%</output></label>
 <label>乐曲音量 <input type="range" id="music" value="100"><output for="music" id="musicValue">100%</output></label>
 </div>
-<label>预备拍 <select id="pre"><option>0</option><option>1</option><option>2</option><option>4</option></select></label>
+<div class="fields rhythm">
+<label>BPM <input id="bpm" type="number" min="25" max="400" step=".01" value="120"></label>
+<button id="half">÷2</button><button id="twice">×2</button><button id="tap">TAP</button>
+<button id="origin">当前位置设为第一拍</button>
+<label>每小节 <select id="meter"><option >1</option><option >2</option><option >3</option><option selected>4</option><option >5</option><option >6</option><option >7</option><option >8</option><option >9</option><option >10</option><option >11</option><option >12</option><option >13</option><option >14</option><option >15</option><option >16</option></select> 拍</label>
+<label><input id="accent" type="checkbox" checked>首拍重音</label>
+<label>细分 <select id="division"><option value="1">无</option><option value="2">八分音符</option><option value="3">三连音</option><option value="4">十六分音符</option></select></label>
+<input id="pattern" type="hidden" value="2111"><div id="dots"></div>
+<label>预备 <select id="bars"><option value="0">关闭</option><option value="1">1 小节</option><option value="2">2 小节</option><option value="4">4 小节</option></select></label>
+<label><input id="repeatPre" type="checkbox">每次循环预备</label>
+</div>
 <label>间隔秒 <select id="gap"><option>0</option><option>1</option><option>2</option></select></label>
 <label>每 <input type="number" id="every" value="3" min="1" max="99"> 轮</label>
 <label>加速 <select id="inc"><option value="0">关</option><option value="5">5%</option><option value="10">10%</option></select></label>
@@ -82,7 +89,7 @@
 <button id="back">回到起点</button><button id="clear">清除选区</button></div></section>
 <section popover id="extra"><button popovertarget="bounds">选区微调</button><button id="all">查看全曲</button>
 <button id="out">导出 WAV</button><button popovertarget="keys">快捷键与说明</button></section>
-<section popover id="keys"><h2>GuitarCoverLab　v0.4.2</h2><p>空格 播放或暂停　G 切换吉他　L 循环<br>左右方向键 跳转 3 秒　A / B 设定端点<br>[ / ] 微调 10 毫秒，按住 Shift 反向</p><p>双击选区放大，双击空白或全曲波形回到全曲。<br>拖动选区移动，按住 Shift 可重新框选。</p><small>中置为左右平均，侧声道为左右差的一半。</small></section>
+<section popover id="keys"><h2>GuitarCoverLab　v0.4.3</h2><p>空格 播放或暂停　G 切换吉他　L 循环<br>左右方向键 跳转 3 秒　A / B 设定端点<br>[ / ] 微调 10 毫秒，按住 Shift 反向</p><p>双击选区放大，双击空白或全曲波形回到全曲。<br>拖动选区移动，按住 Shift 可重新框选。</p><small>中置为左右平均，侧声道为左右差的一半。</small></section>
 <section popover id="chat"><div class="heading"><h2>吉他助手</h2><small id="connection"></small><button popovertarget="chat"><svg aria-hidden="true" class="icon x"><use href="#i-x"/></svg></button></div>
 <div id="chatTools"></div><div id="answers"></div>
 <textarea id="question" maxlength="1000" placeholder="对这段吉他提问，或补充指法偏好…" aria-label="向吉他助手提问"></textarea>
