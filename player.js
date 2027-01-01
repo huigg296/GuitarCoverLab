@@ -371,6 +371,7 @@ async function load(d){
   follow();draw()
  }
  $('empty').hidden=true;$('app').hidden=false;$('title').textContent=d.title
+ cover($('artwork'),d)
  $('detail').textContent=d.artist||'吉他练习'
  $('tracks').innerHTML='<p>提取吉他后，可独奏、混音或下载六条音轨</p>'
  $('split').disabled=$('reset').disabled=true;$('split').textContent='读取音频…'
@@ -678,6 +679,16 @@ $('purge').onclick=async()=>{
  if(!confirm('只清空此浏览器下载的音频副本？服务器曲库、收藏和分析记录会保留。'))return
  try{footprint(await clearAudio())}catch{message('无法访问浏览器缓存')}
 }
+function cover(box,d){
+ box.querySelector('img')?.remove()
+ if(!d.cover)return
+ const img=new Image()
+ img.alt=''
+ img.loading=box.id==='artwork'?'eager':'lazy'
+ img.onerror=()=>img.remove()
+ img.src='/'+d.id+'/cover.webp'
+ box.append(img)
+}
 $('history').onclick=async()=>{
  const songs=await api('library')
  reconcile(songs).then(footprint).catch(()=>{$('footprint').textContent='此浏览器缓存不可用'})
@@ -685,7 +696,12 @@ $('history').onclick=async()=>{
   $('list').replaceChildren()
   for(let d of songs.filter(d=>d.title.toLowerCase().includes($('search').value.toLowerCase()))){
    let e=entry($('list'))
-   button(e,d.title+' · '+fmt(d.duration*sec)+' · '+Math.round(d.size/1048576)+' MB',()=>{$('lib').close();load(d)})
+   const open=button(e,d.title+' · '+fmt(d.duration*sec)+' · '+Math.round(d.size/1048576)+' MB',()=>{$('lib').close();load(d)})
+   const thumb=document.createElement('span')
+   thumb.className='thumb'
+   thumb.innerHTML='<svg viewBox="0 0 160 160" aria-hidden="true"><use href="#landscape"/></svg>'
+   cover(thumb,d)
+   open.prepend(thumb)
    button(e,'改名',async()=>{let title=prompt('歌曲名称',d.title)?.trim();if(!title)return;await api(d.id+'/rename',JSON.stringify({title}));d.title=title;if(d.id===song?.id&&song){song.title=d.title;updateTitle()};refresh()})
    button(e,'删除',async()=>{if(!confirm('移除「'+d.title+'」的全部本地缓存及片段？源文件保留。'))return
     if(d.id===song?.id){toggle(false);active=false}

@@ -22,6 +22,7 @@ async function until(f,desc){
 async function report(result){await fetch('/result',{method:'POST',body:result})}
 async function run(){
  await until(()=>$('split').hidden,'stems')
+ await until(()=>document.querySelector('#artwork img')?.naturalWidth===600,'player cover')
  const click=id=>$(id).click()
  const wave=$('wave')
  wave.setPointerCapture=()=>{}
@@ -48,8 +49,10 @@ async function run(){
   $('file').files=files.files
   $('file').dispatchEvent(new Event('change'))
   await until(()=>$('title').textContent==='practice'&&!$('app').inert,'import')
+  ok(!document.querySelector('#artwork img')&&$('landscape').clientWidth,'fallback')
   click('history')
   await until(()=>$('list').children.length===2,'library')
+  await until(()=>document.querySelector('.thumb img')?.naturalWidth===600,'library artwork')
   const item=[...$('list').children].find(e=>e.textContent.includes('practice'))
   item.lastElementChild.click()
   // The test server verifies the removal before the app reloads.
@@ -168,6 +171,12 @@ def run():
         for name in ['Original']+server.tracks:
             sf.write(folder/(name+'.wav'),np.zeros((441000,2)),44100)
         (folder/'complete').touch()
+        source=Path(tmp)/'test.flac'
+        subprocess.run(['ffmpeg','-v','error','-i',str(folder/'Original.wav'),'-f','lavfi','-i',
+                        'color=green:size=800x800','-frames:v','1','-c:v','png','-disposition:v','attached_pic',
+                        '-metadata:s:v','comment=Cover (front)',str(source)],check=True,timeout=15)
+        server.metadata(source,folder)
+        assert server.info(folder)['cover']
         rows=[dict(a=88200,b=264600,notes=[dict(string=1,fret=0,ms=0,midi=64)],question='Test',description='test',settings='test')]
         (folder/'assistant.json').write_text(json.dumps(rows))
         threading.Thread(target=http.serve_forever,daemon=True).start()

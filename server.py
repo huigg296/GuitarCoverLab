@@ -32,6 +32,7 @@ def info(p):
     stats={f.stem:f.stat() for f in p.glob('*.wav')}
     if 'artist' not in d and 'Original' in stats:
         d['artist']=artist_of(p/'Original.wav',stats['Original'].st_mtime_ns)
+    d['cover']=(p/'cover.webp').is_file()
     d['size']=sum(st.st_size for st in stats.values())
     d['versions']={k:f'{st.st_mtime_ns}-{st.st_size}' for k,st in stats.items()}
     return dict(d,id=p.name,status='ready' if (p/'complete').exists() else states.get(p.name,'idle'))
@@ -54,6 +55,31 @@ def separate(p):
     except Exception:
         states[p.name]='error'
 
+def metadata(src,folder):
+    tags={}
+    try:
+        fields='format_tags=artist,title:stream=index,width,height:stream_disposition=attached_pic:stream_tags=comment'
+        probe=subprocess.run(['ffprobe','-v','error','-protocol_whitelist','file','-show_entries',fields,
+                              '-of','json',str(src)],capture_output=True,timeout=6,check=True)
+        data=json.loads(probe.stdout)
+        tags={k.lower():v for k,v in data.get('format',{}).get('tags',{}).items()}
+        pictures=[s for s in data.get('streams',[]) if s.get('disposition',{}).get('attached_pic')
+                  and 0<s.get('width',0)*s.get('height',0)<=32000000]
+        dest=folder/'cover.webp'
+        if pictures and not dest.exists():
+            picture=max(pictures,key=lambda s:'front' in s.get('tags',{}).get('comment','').lower())
+            with tempfile.TemporaryDirectory(dir=folder) as tmp:
+                image=Path(tmp)/'cover.webp'
+                subprocess.run(['ffmpeg','-nostdin','-v','error','-protocol_whitelist','file','-i',str(src),
+                                '-map','0:'+str(picture['index']),'-frames:v','1','-map_metadata','-1',
+                                '-vf','scale=600:600:force_original_aspect_ratio=decrease','-c:v','libwebp',
+                                '-quality','85',str(image)],timeout=10,check=True)
+                if image.stat().st_size:image.rename(dest)
+    except (KeyError,ValueError,OSError,subprocess.SubprocessError):
+        # Artwork is optional. Keep playable audio even if the embedded picture is corrupt.
+        pass
+    return tags
+
 def upload(r):
     size=int(r.headers.get('Content-Length','0'))
     if not 0<size<=512*1024**2: raise ValueError('文件大小需在 512 MB 以内')
@@ -68,20 +94,17 @@ def upload(r):
                 size-=len(b)
                 h.update(b); f.write(b)
         p=DATA/h.hexdigest()
-        if p.exists():return info(p)
+        if p.exists():
+            if not (p/'cover.webp').exists():metadata(src,p)
+            return info(p)
         out=Path(tmp)/'Original.wav'
         cmd=['ffmpeg','-nostdin','-v','error','-protocol_whitelist','file','-i',str(src),'-map','0:a:0','-t','901','-ar','44100','-ac','2','-c:a','pcm_f32le',str(out)]
         if subprocess.run(cmd,timeout=100).returncode:raise ValueError('音频无法解码，请换用 FLAC、WAV 或 MP3')
         dur=sf.info(out).duration
         if not .3<=dur<=900:raise ValueError('当前支持 0.3 秒至 15 分钟的歌曲')
-        artist=''
-        try:
-            probe=subprocess.run(['ffprobe','-v','error','-protocol_whitelist','file','-show_entries','format_tags=artist,title','-of','json',str(src)],capture_output=True,timeout=6)
-            tags={k.lower():v for k,v in json.loads(probe.stdout)['format']['tags'].items()}
-            artist=tags.get('artist','')[:120]
-            name=tags.get('title','')[:120] or name
-        except (KeyError,ValueError,OSError,subprocess.TimeoutExpired):
-            pass
+        tags=metadata(src,Path(tmp))
+        artist=tags.get('artist','')[:120]
+        name=tags.get('title','')[:120] or name
         src.unlink()
         (Path(tmp)/'meta.json').write_text(json.dumps(dict(title=name,artist=artist,duration=dur,created=time.time())),encoding='utf8')
         with lock:
@@ -128,6 +151,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(ROOT/(url[1:] or 'index.html'),('text/html' if url=='/' else 'text/css' if url.endswith('css') else 'text/javascript')+'; charset=utf-8')
         m=re.fullmatch('/([0-9a-f]{64})/([A-Za-z.]+)',url)
         if m and (p:=DATA/m[1]).is_dir():
+            if not post and m[2]=='cover.webp' and (p/m[2]).is_file():
+                return self.reply(p/m[2],'image/webp')
             if m[2]=='assistant':
                 if not post:return self.reply(jobs.request(p))
                 size=int(self.headers.get('Content-Length',0))
@@ -177,6 +202,6 @@ if __name__=='__main__':
         with urllib.request.urlopen(URL+'/library',timeout=3) as r:
             if not isinstance(json.load(r),list):raise
         webbrowser.open(URL);sys.exit()
-    print('GuitarCoverLab v0.4.4',URL,flush=True)
+    print('GuitarCoverLab v0.4.5',URL,flush=True)
     if '--silent' not in sys.argv:webbrowser.open(URL)
     server.serve_forever()
