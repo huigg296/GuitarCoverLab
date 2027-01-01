@@ -400,9 +400,60 @@ async function upload(f){
  message('正在导入…');let d=await api('upload',f,{'X-Name':encodeURIComponent(f.name)});await load(d)
 }
 $('file').onchange=e=>{upload(e.target.files[0]);e.target.value=''}
-window.ondragover=e=>{e.preventDefault();$('drop').hidden=false}
-window.ondragleave=e=>{if(!e.relatedTarget)$('drop').hidden=true}
-window.ondrop=e=>{e.preventDefault();$('drop').hidden=true;upload(e.dataTransfer.files[0])}
+const art=$('artwork')
+let savingArt=false
+async function changeArt(file){
+ if(!song||savingArt)return
+ const id=song.id
+ savingArt=true
+ try{
+  let body=''
+  if(file){
+   if(!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size>20*1024**2)throw Error('请选择 20 MB 以内的 JPG、PNG 或 WebP')
+   const image=await createImageBitmap(file).catch(()=>{throw Error('无法读取这张图片')})
+   const c=document.createElement('canvas')
+   c.width=c.height=600
+   const side=Math.min(image.width,image.height)
+   c.getContext('2d').drawImage(image,(image.width-side)/2,(image.height-side)/2,side,side,0,0,600,600)
+   image.close()
+   body=await new Promise(resolve=>c.toBlob(resolve,'image/webp',.96))
+   if(body?.type!=='image/webp')throw Error('浏览器无法转换图片')
+  }
+  const result=await api(id+(file?'/artwork':'/restoreArt'),body)
+  if(song?.id===id){
+   Object.assign(song,result)
+   cover(art,song)
+   message(file?'封面已更新':'已恢复默认封面')
+  }
+ }finally{savingArt=false}
+}
+$('pickArt').onclick=()=>$('artFile').click()
+$('artFile').onchange=e=>{
+ const file=e.target.files[0]
+ e.target.value=''
+ if(file)changeArt(file)
+}
+$('restoreArt').onclick=()=>changeArt(null)
+function dragEnd(){
+ art.classList.remove('hoverArt')
+ $('drop').hidden=true
+}
+window.ondragover=e=>{
+ e.preventDefault()
+ const picture=e.dataTransfer.items[0]?.type.startsWith('image/')
+ art.classList.toggle('hoverArt',!!picture&&art.contains(e.target))
+ $('drop').hidden=!!picture
+}
+window.ondragleave=e=>{if(!e.relatedTarget)dragEnd()}
+window.ondrop=e=>{
+ e.preventDefault();dragEnd()
+ const f=e.dataTransfer.files[0]
+ if(!f)return
+ if(f.type.startsWith('image/')){
+  if(art.contains(e.target)&&song)changeArt(f)
+  else message('请把图片拖到歌曲封面上')
+ }else upload(f)
+}
 $('close').onclick=()=>$('lib').close()
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(+b.dataset.mode))
 $('play').onclick=()=>toggle()
@@ -680,13 +731,15 @@ $('purge').onclick=async()=>{
  try{footprint(await clearAudio())}catch{message('无法访问浏览器缓存')}
 }
 function cover(box,d){
+ if(box.id==='artwork')$('restoreArt').hidden=!d.custom
  box.querySelector('img')?.remove()
  if(!d.cover)return
  const img=new Image()
  img.alt=''
  img.loading=box.id==='artwork'?'eager':'lazy'
  img.onerror=()=>img.remove()
- img.src='/'+d.id+'/cover.webp'
+ img.draggable=false
+ img.src='/'+d.id+'/cover.webp?v='+d.cover
  box.append(img)
 }
 $('history').onclick=async()=>{

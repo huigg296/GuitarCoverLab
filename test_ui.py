@@ -32,7 +32,27 @@ async function run(){
   wave.dispatchEvent(new Event(type,{clientX:box.x+box.width*k,clientY:box.y+70,...extra}))
  }
  const focused=()=>$('app').classList.contains('focused')
+ const custom=()=>!$('restoreArt').hidden
+ const update=async drop=>{
+  const canvas=document.createElement('canvas')
+  canvas.width=900;canvas.height=500
+  const g=canvas.getContext('2d');g.fillStyle='red';g.fillRect(0,0,900,500)
+  const dt=new DataTransfer()
+  dt.items.add(new File([await new Promise(r=>canvas.toBlob(r))],'art.png',{type:'image/png'}))
+  if(drop)$('artwork').dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:dt}))
+  else{
+   $('artFile').files=dt.files
+   $('artFile').dispatchEvent(new Event('change'))
+  }
+  await until(()=>custom()&&document.querySelector('#artwork img')?.naturalWidth===600,'custom cover '+$('msg').textContent)
+ }
  if(sessionStorage.ui){
+  ok(custom(),'custom cover persisted')
+  click('history')
+  await until(()=>document.querySelector('.thumb img')?.src===document.querySelector('#artwork img').src,'art sync')
+  $('lib').close()
+  click('restoreArt')
+  await until(()=>!custom()&&document.querySelector('#artwork img')?.naturalWidth===600,'restore embedded')
   ok($('markers').children.length===1&&focused(),'restore clip')
   ok($('speed').value==='65'&&$('channel').value==='R','restore settings')
   ok($('music').value==='50'&&$('levelValue').value==='100%','restore volume')
@@ -50,6 +70,9 @@ async function run(){
   $('file').dispatchEvent(new Event('change'))
   await until(()=>$('title').textContent==='practice'&&!$('app').inert,'import')
   ok(!document.querySelector('#artwork img')&&$('landscape').clientWidth,'fallback')
+  await update(true)
+  click('restoreArt')
+  await until(()=>!custom()&&!document.querySelector('#artwork img'),'restore landscape')
   click('history')
   await until(()=>$('list').children.length===2,'library')
   await until(()=>document.querySelector('.thumb img')?.naturalWidth===600,'library artwork')
@@ -58,6 +81,7 @@ async function run(){
   // The test server verifies the removal before the app reloads.
   return
  }
+ await update(false)
  sessionStorage.ui=localStorage.last
  ok(document.querySelector('[data-mode="1"]').classList.contains('on'),'guitar solo')
  pointer('pointerdown',.2);pointer('pointermove',.6);pointer('pointerup',.6)

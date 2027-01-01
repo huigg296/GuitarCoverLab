@@ -221,3 +221,13 @@ h2{font-size:20px}
 .thumb{width:42px;flex:none;border-radius:7px;margin-right:10px}
 #artwork svg,.thumb svg,#artwork img,.thumb img{display:block;width:100%;height:100%}
 #artwork img,.thumb img{position:absolute;inset:0;object-fit:cover}
+
+#artwork button{position:absolute;z-index:1;opacity:0;background:#102e27a6;color:white;border-radius:0;justify-content:center;transition:opacity .15s}
+#artwork:is(:hover,:focus-within,.hoverArt) button{opacity:1}
+#pickArt{inset:0;padding:0}
+#pickArt svg{width:26px;height:26px}
+#artwork #restoreArt{bottom:0;width:100%;font-size:12px;padding:4px 0;background:#102e27da}
+#artwork:has(#restoreArt:not([hidden])) #pickArt{padding-bottom:22px}
+#artwork.hoverArt{outline:3px solid var(--green)}
+@media(max-width:900px){.song #artwork{display:block;width:64px}}
+@media(hover:none){#artwork #restoreArt{opacity:1}}

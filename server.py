@@ -27,12 +27,36 @@ def artist_of(path, revision):
     except (AttributeError, OSError, RuntimeError, UnicodeError):
         return ''
 
+def art_info(p):
+    custom=(p/'custom.webp').is_file()
+    image=p/('custom.webp' if custom else 'cover.webp')
+    return dict(custom=custom,cover=str(image.stat().st_mtime_ns) if image.is_file() else None)
+
+def set_art(p,body):
+    custom=p/'custom.webp'
+    if body is None:
+        custom.unlink(missing_ok=True)
+    else:
+        if body[:4]!=b'RIFF' or body[8:12]!=b'WEBP':
+            raise ValueError('图片格式错误')
+        with tempfile.TemporaryDirectory(dir=p) as tmp:
+            output=Path(tmp)/'image.webp'
+            try:
+                subprocess.run(['ffmpeg','-v','error','-f','image2pipe','-c:v','webp','-max_pixels','524288',
+                                '-i','pipe:0','-frames:v','1','-c:v','libwebp','-quality','88',str(output)],
+                               input=body,timeout=8,check=True)
+                if not output.stat().st_size:raise ValueError('图片为空')
+                output.replace(custom)
+            except (OSError,subprocess.SubprocessError) as exc:
+                raise ValueError('无法保存封面，请换一张图片') from exc
+    return art_info(p)
+
 def info(p):
     d=json.loads((p/'meta.json').read_text(encoding='utf8'))
     stats={f.stem:f.stat() for f in p.glob('*.wav')}
     if 'artist' not in d and 'Original' in stats:
         d['artist']=artist_of(p/'Original.wav',stats['Original'].st_mtime_ns)
-    d['cover']=(p/'cover.webp').is_file()
+    d.update(art_info(p))
     d['size']=sum(st.st_size for st in stats.values())
     d['versions']={k:f'{st.st_mtime_ns}-{st.st_size}' for k,st in stats.items()}
     return dict(d,id=p.name,status='ready' if (p/'complete').exists() else states.get(p.name,'idle'))
@@ -151,8 +175,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(ROOT/(url[1:] or 'index.html'),('text/html' if url=='/' else 'text/css' if url.endswith('css') else 'text/javascript')+'; charset=utf-8')
         m=re.fullmatch('/([0-9a-f]{64})/([A-Za-z.]+)',url)
         if m and (p:=DATA/m[1]).is_dir():
-            if not post and m[2]=='cover.webp' and (p/m[2]).is_file():
-                return self.reply(p/m[2],'image/webp')
+            if not post and m[2]=='cover.webp':
+                with lock:
+                    image=p/('custom.webp' if (p/'custom.webp').is_file() else 'cover.webp')
+                    if not image.is_file():return self.send_error(404)
+                    content=image.read_bytes()
+                return self.reply(content,'image/webp')
+            if post and m[2] in ('artwork','restoreArt'):
+                size=int(self.headers.get('Content-Length',0))
+                reset=m[2]=='restoreArt'
+                if (reset and size) or (not reset and not 0<size<=2000000):raise ValueError('图片大小无效')
+                body=None if reset else self.rfile.read(size)
+                with lock:
+                    if not p.is_dir():return self.send_error(404)
+                    result=set_art(p,body)
+                return self.reply(result)
             if m[2]=='assistant':
                 if not post:return self.reply(jobs.request(p))
                 size=int(self.headers.get('Content-Length',0))
@@ -202,6 +239,6 @@ if __name__=='__main__':
         with urllib.request.urlopen(URL+'/library',timeout=3) as r:
             if not isinstance(json.load(r),list):raise
         webbrowser.open(URL);sys.exit()
-    print('GuitarCoverLab v0.4.5',URL,flush=True)
+    print('GuitarCoverLab v0.4.6',URL,flush=True)
     if '--silent' not in sys.argv:webbrowser.open(URL)
     server.serve_forever()
