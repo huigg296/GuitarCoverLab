@@ -20,3 +20,22 @@ assert.equal(d.speed,.7)
 assert.equal(d.count,1)
 assert(Math.abs(d.at-3822)<2)
 console.log('Pitch, channels and loop ramp passed')
+const deck=new Deck()
+const post=data=>deck.port.onmessage({data})
+const render=()=>{
+ const x=new Float32Array(44100)
+ deck.process([],[[x,new Float32Array(x.length)]])
+ return x
+}
+post({pcm:[tone,tone],k:0,target:[1],balance:{music:.5,level:.5},play:true})
+const half=render()
+assert(Math.abs(Math.max(...half)-.2)<.001)
+deck.count=2
+post({balance:{music:0,level:.5}})
+assert.equal(deck.count,2)
+assert(Math.max(...render().slice(4000))<.0001)
+post({seek:0,play:true,opts:{metro:true,period:22050,origin:0,meter:4}})
+const clicks=render()
+assert(Math.max(...clicks.slice(22050))>.4)
+assert(Math.max(...clicks.slice(2000,21000))<.0001)
+console.log('Independent backing gain and click passed')

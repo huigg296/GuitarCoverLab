@@ -3,10 +3,15 @@ const H=1024
 class Deck extends AudioWorkletProcessor {
  constructor(){
   super()
-  this.ch="Stereo";this.count=0;this.wait=0;this.click=0;this.tracks=[]; this.vol=[]; this.target=[];this.speed=1;this.at=0;this.play=false;this.loop=false;this.i=0;this.tick=0
+  this.music=1;this.gain=1;this.ch="Stereo";this.count=0;this.wait=0;this.click=0;this.tracks=[]; this.vol=[]; this.target=[];this.speed=1;this.at=0;this.play=false;this.loop=false;this.i=0;this.tick=0
   this.port.onmessage=({data:d})=>{
    if(d.dispose){this.done=true;this.tracks=[];return}
    if(d.pcm){this.tracks[d.k]=d.pcm;this.end=d.pcm[0].length;this.vol[d.k]=0}
+   if(d.balance){
+    this.level=d.balance.level
+    this.music=d.balance.music
+    if(!this.play)this.gain=this.music
+   }
    if(d.opts){Object.assign(this,d.opts);this.wait=0;this.count=0;this.lastBeat=null}
    if(d.target)this.target=d.target
    if(d.speed)this.speed=d.speed
@@ -68,6 +73,9 @@ class Deck extends AudioWorkletProcessor {
     L[j]+=g*((t[0][p]||0)*up+(t[0][q]||0)*down)
     R[j]+=g*((t[1][p]||0)*up+(t[1][q]||0)*down)
    }
+   // Smooth only the backing bus, before adding the click.
+   this.gain+=(this.music-this.gain)*.008
+   L[j]*=this.gain;R[j]*=this.gain
    let l=L[j],r=R[j]
    if(this.ch!=='Stereo')L[j]=R[j]=this.ch==='L'?l:this.ch==='R'?r:this.ch==='Mid'?(l+r)/2:(l-r)/2
    if(this.metro&&this.period){

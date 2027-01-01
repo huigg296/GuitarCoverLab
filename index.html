@@ -65,7 +65,10 @@
 <label><input id="grid" type="checkbox" checked>网格</label>
 <select id="snap" aria-label="吸附"><option value="0">自由选区</option><option value="-1">吸附小节</option><option value="1">吸附拍</option><option value="2">半拍</option><option value="4">¼ 拍</option></select>
 <button id="reanalyze">重测</button></div></section>
-<section popover id="options"><div class="heading"><h2>练习设置</h2><button popovertarget="options"><svg aria-hidden="true" class="icon x"><use href="#i-x"/></svg></button></div><div class="fields"><label><input type="checkbox" id="metro">节拍器</label><label>音量 <input type="range" id="level" value="30"></label>
+<section popover id="options"><div class="heading"><h2>练习设置</h2><button popovertarget="options"><svg aria-hidden="true" class="icon x"><use href="#i-x"/></svg></button></div><div class="fields"><label><input type="checkbox" id="metro">节拍器</label><div class="balance">
+<label>节拍音量 <input type="range" id="level" value="30"><output for="level" id="levelValue">30%</output></label>
+<label>乐曲音量 <input type="range" id="music" value="100"><output for="music" id="musicValue">100%</output></label>
+</div>
 <label>预备拍 <select id="pre"><option>0</option><option>1</option><option>2</option><option>4</option></select></label>
 <label>间隔秒 <select id="gap"><option>0</option><option>1</option><option>2</option></select></label>
 <label>每 <input type="number" id="every" value="3" min="1" max="99"> 轮</label>
@@ -79,7 +82,7 @@
 <button id="back">回到起点</button><button id="clear">清除选区</button></div></section>
 <section popover id="extra"><button popovertarget="bounds">选区微调</button><button id="all">查看全曲</button>
 <button id="out">导出 WAV</button><button popovertarget="keys">快捷键与说明</button></section>
-<section popover id="keys"><h2>GuitarCoverLab　v0.4</h2><p>空格 播放或暂停　G 切换吉他　L 循环<br>左右方向键 跳转 3 秒　A / B 设定端点<br>[ / ] 微调 10 毫秒，按住 Shift 反向</p><p>双击选区放大，双击空白或全曲波形回到全曲。<br>拖动选区移动，按住 Shift 可重新框选。</p><small>中置为左右平均，侧声道为左右差的一半。</small></section>
+<section popover id="keys"><h2>GuitarCoverLab　v0.4.1</h2><p>空格 播放或暂停　G 切换吉他　L 循环<br>左右方向键 跳转 3 秒　A / B 设定端点<br>[ / ] 微调 10 毫秒，按住 Shift 反向</p><p>双击选区放大，双击空白或全曲波形回到全曲。<br>拖动选区移动，按住 Shift 可重新框选。</p><small>中置为左右平均，侧声道为左右差的一半。</small></section>
 <section popover id="chat"><div class="heading"><h2>吉他助手</h2><small id="connection"></small><button popovertarget="chat"><svg aria-hidden="true" class="icon x"><use href="#i-x"/></svg></button></div>
 <div id="chatTools"></div><div id="answers"></div>
 <textarea id="question" maxlength="1000" placeholder="对这段吉他提问，或补充指法偏好…" aria-label="向吉他助手提问"></textarea>

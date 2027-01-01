@@ -201,3 +201,8 @@ h2{font-size:20px}
 @media(max-width:860px){
  #progress{display:none}
 }
+
+.balance{display:grid;gap:12px;width:100%;padding:14px 0;border-block:1px solid var(--line)}
+.balance label{display:grid;grid-template-columns:auto minmax(0,1fr) 48px;gap:14px}
+.balance input{width:100%;min-width:0}
+.balance output{text-align:right;font:16px var(--digits);color:var(--green)}

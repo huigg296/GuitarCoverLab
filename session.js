@@ -18,7 +18,7 @@ export function entry(parent){
  parent.append(el)
  return el
 }
-export const inputs=['channel','speed','bpm','meter','grid','snap','metro','pre','gap','inc','level','goal','every']
+export const inputs=['channel','speed','bpm','meter','grid','snap','metro','pre','gap','inc','level','music','goal','every']
 export function capture(){
  return Object.fromEntries(inputs.map(k=>{
   const e=document.getElementById(k)

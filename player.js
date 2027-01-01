@@ -446,6 +446,7 @@ function restoreMix(d){
  }
 function apply(d,clip=false){
  restore({...defaults,...d.controls})
+ balance()
  offset=d.offset||0;hasGrid=!!d.hasGrid
  if(!clip){focused=!!d.focused;chosenId=d.chosenId||null}
  A=d.A??null;B=d.B??null
@@ -520,7 +521,12 @@ $('reanalyze').onclick=analyze
 for(const [id,factor] of [['half',.5],['twice',2]])$(id).onclick=()=>{$('bpm').value=clamp(num('bpm')*factor,25,400);opts();region(loop)}
 $('origin').onclick=()=>{offset=Math.round(pos)%(period()*num('meter'));opts()}
 $('early').onclick=()=>{offset-=441;opts()};$('late').onclick=()=>{offset+=441;opts()}
-for(let k of inputs)if(k!=='speed')$(k).onchange=()=>{
+function balance(){
+ for(const k of ['level','music'])$(k+'Value').value=num(k)+'%'
+ send({balance:{level:num('level')/200,music:num('music')/100}})
+}
+$('music').oninput=$('level').oninput=balance
+for(let k of inputs)if(!['speed','level','music'].includes(k))$(k).onchange=()=>{
  if($(k).type==='number')$(k).value=clamp(num(k),+$(k).min,+$(k).max)
  if((k==='metro'||k==='pre')&&!hasGrid){hasGrid=true;message('默认 120 BPM，点击重测可分析歌曲')}
  opts();region(loop)

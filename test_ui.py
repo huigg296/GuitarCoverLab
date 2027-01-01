@@ -34,6 +34,7 @@ async function run(){
  if(sessionStorage.ui){
   ok($('markers').children.length===1&&focused(),'restore clip')
   ok($('speed').value==='65'&&$('channel').value==='R','restore settings')
+  ok($('music').value==='50'&&$('levelValue').value==='100%','restore volume')
   click('tabParts');document.querySelector('#parts .entry button:last-child').click()
   window.confirm=()=>true
   click('removePart')
@@ -68,6 +69,11 @@ async function run(){
  $('ta').value=2;$('tb').value=6;$('ta').dispatchEvent(new Event('change'))
  $('channel').value='R';$('channel').dispatchEvent(new Event('change'))
  $('speed').value='65';$('speed').dispatchEvent(new Event('input'))
+ ok($('music').value==='100','default music volume')
+ for(const [id,val] of [['music',50],['level',100]]){
+  $(id).value=val;$(id).dispatchEvent(new Event('input'))
+  ok($(id+'Value').value===val+'%','live volume')
+ }
  click('star');$('partTitle').value='Loop';$('editForm').requestSubmit()
  ok($('markers').children.length===1,'create bookmark')
  click('clear');click('faster')
