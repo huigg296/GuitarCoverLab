@@ -28,7 +28,7 @@
 <label class="channel"><svg aria-hidden="true" class="icon ear"><use href="#i-ear"/></svg><select id="channel" aria-label="声道监听"><option value="Stereo">双声道</option><option value="L">左声道</option><option value="R">右声道</option><option value="Mid">中置</option><option value="Side">侧声道</option></select></label>
 </div></div>
 <section id="stage">
-<canvas id="wave" aria-label="拖动选择乐句，双击选区放大，双击空白回到全曲"></canvas>
+<canvas id="wave" aria-label="左拖平移，右拖选句，滚轮缩放，双击选区放大，双击空白回到全曲"></canvas>
 <div class="info"><div><span id="now"></span> <small id="length"></small></div>
 <button id="hint" popovertarget="bounds" title="精调选区"></button>
 <div id="zooms"><button id="minus" title="缩小"><svg aria-hidden="true" class="icon minus"><use href="#i-minus"/></svg></button><button id="fit" title="放大选区或回到全曲"><svg aria-hidden="true" class="icon fit"><use href="#i-fit"/></svg></button><button id="plus" title="放大"><svg aria-hidden="true" class="icon plus"><use href="#i-plus"/></svg></button></div>
@@ -89,7 +89,7 @@
 <button id="back">回到起点</button><button id="clear">清除选区</button></div></section>
 <section popover id="extra"><button popovertarget="bounds">选区微调</button><button id="all">查看全曲</button>
 <button id="out">导出 WAV</button><button popovertarget="keys">快捷键与说明</button></section>
-<section popover id="keys"><h2>GuitarCoverLab　v0.4.3</h2><p>空格 播放或暂停　G 切换吉他　L 循环<br>左右方向键 跳转 3 秒　A / B 设定端点<br>[ / ] 微调 10 毫秒，按住 Shift 反向</p><p>双击选区放大，双击空白或全曲波形回到全曲。<br>拖动选区移动，按住 Shift 可重新框选。</p><small>中置为左右平均，侧声道为左右差的一半。</small></section>
+<section popover id="keys"><h2>GuitarCoverLab　v0.4.4</h2><p>空格 播放或暂停　G 切换吉他　L 循环<br>左右方向键 跳转 3 秒　A / B 设定端点<br>[ / ] 微调 10 毫秒，按住 Shift 反向</p><p>双击选区放大，双击空白或全曲波形回到全曲。<br>左拖平移，滚轮缩放，右拖或 Shift + 左拖框选。<br>拖顶部绿线移动选区，Esc 清除。</p><small>中置为左右平均，侧声道为左右差的一半。</small></section>
 <section popover id="chat"><div class="heading"><h2>吉他助手</h2><small id="connection"></small><button popovertarget="chat"><svg aria-hidden="true" class="icon x"><use href="#i-x"/></svg></button></div>
 <div id="chatTools"></div><div id="answers"></div>
 <textarea id="question" maxlength="1000" placeholder="对这段吉他提问，或补充指法偏好…" aria-label="向吉他助手提问"></textarea>

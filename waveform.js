@@ -76,6 +76,10 @@ export function paint(canvas,rail,s){
   if(hasRange&&(n<A||n>B))return '#b7cabc'
   return n<=pos?ink:'#579b83'
  },y+pad+5)
+ if(hasRange){
+  const start=Math.max(0,X(A)),end=Math.min(w,X(B))
+  if(end>start)fill(g,start,y-2,end-start,4,green,2)
+ }
  for(const [n,label] of [[A,'A'],[B,'B']]){
   if(n==null||X(n)<-1||X(n)>w+1)continue
   const x=X(n),cx=Math.max(11,Math.min(w-11,x))

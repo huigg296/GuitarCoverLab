@@ -19,13 +19,14 @@ function toggle(v=!play){
  play=v;send({play});progress();$('play').classList.toggle('playing',v);$('play').ariaLabel=v?'暂停':'播放'
 }
 function seek(n){
+ browsing=false
  clearTimeout(seekTimer)
  pos=Math.round(clamp(n,0,N))
  if(loop&&(pos<A||pos>=B))pos=A
  light(-1);round=0;send({seek:pos});follow();draw()
 }
 function follow(){if(focused&&!loop&&(pos<A||pos>=B))outside(true)
- if(!focused&&!drag&&!pan&&(pos<left||pos>=left+N/zoom))left=clamp(pos-N/zoom*.14,0,N-N/zoom)}
+ if(!browsing&&!focused&&!drag&&!pan&&(pos<left||pos>=left+N/zoom))left=clamp(pos-N/zoom*.14,0,N-N/zoom)}
 function region(on,jump=false){
  clearTimeout(seekTimer)
  if(!loaded)return
@@ -97,6 +98,7 @@ function recall(d){
  apply(d,true)
 }
 function aim(){
+ browsing=false
  clearTimeout(seekTimer)
  if(!selected())return
  if(!focused)prior={left,zoom}
@@ -105,6 +107,7 @@ function aim(){
  else{updateTitle();draw()}
 }
 function outside(full=false){
+ browsing=false
  clearTimeout(seekTimer)
  focused=false
  if(full||!selected()){zoom=1;left=0}
@@ -145,7 +148,7 @@ function draw(){
   const index=clamp(Math.floor((pos-offset)/beat/meter)-start+1,1,Math.max(1,Math.round(count)))
   const label=hasGrid&&count>=.95?(focused&&grid?'第 '+index+' / '+Math.round(count)+' 小节':'约 '+(Math.abs(Math.round(count)-count)<.12?Math.round(count):+count.toFixed(1))+' 小节')+'  ·  ':''
   $('hint').textContent=(loop?'↻  ':'')+label+(focused?fmt(pos)+'   /   '+fmt(B):((B-A)/sec).toFixed(2)+' 秒')
- }else $('hint').textContent=A!=null?'已设置 A · 按 B 定终点':'拖动波形，循环练习'
+ }else $('hint').textContent=A!=null?'已设置 A · 按 B 定终点':'右键拖选循环 · 滚轮缩放'
  progress()
 }
 function minis(){
@@ -167,19 +170,46 @@ function chooseZoom(f){
  left=clamp(pos-N/zoom/2,0,N-N/zoom);updateTitle();draw()
 }
 const rail=$('rail')
-let pan=null
+let pan=null,browsing=false
 const railPosition=e=>Math.round(clamp((e.clientX-rail.getBoundingClientRect().left)/rail.clientWidth,0,1)*N)
+function browse(start,span){
+ if(focused){focused=false;prior=null;updateTitle()}
+ browsing=true
+ zoom=N/span;left=clamp(start,0,N-span)
+ draw()
+}
+canvas.addEventListener('wheel',e=>{
+ if(!loaded||e.ctrlKey||e.metaKey||!e.deltaY)return
+ e.preventDefault()
+ if(drag)return
+ clearTimeout(seekTimer)
+ const x=clamp((e.clientX-canvas.getBoundingClientRect().left)/canvas.clientWidth,0,1)
+ const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?400:1)
+ const span=clamp(N/zoom*Math.exp(clamp(delta,-400,400)*.0025),Math.min(N,4410),N)
+ browse(left+x*(N/zoom-span),span)
+},{passive:false})
+function edge(n){
+ if(zoom<=1)return null
+ const a=Math.abs(n-left),b=Math.abs(n-left-N/zoom)
+ return Math.min(a,b)<7*N/rail.clientWidth?(a<b?'left':'right'):null
+}
 rail.onpointerdown=e=>{
  if(!loaded)return
  rail.setPointerCapture(e.pointerId)
- pan={x:e.clientX,start:railPosition(e),left}
+ pan={x:e.clientX,start:railPosition(e),left,right:left+N/zoom,edge:edge(railPosition(e))}
 }
 rail.onpointermove=e=>{
- if(!pan||Math.abs(e.clientX-pan.x)<3)return
+ const n=railPosition(e)
+ if(!pan){rail.style.cursor=edge(n)?'ew-resize':'grab';return}
+ if(!pan.moved&&Math.abs(e.clientX-pan.x)<3)return
  pan.moved=true
- if(focused){focused=false;prior=null;updateTitle()}
- const f=pan.start>=pan.left&&pan.start<=pan.left+N/zoom?pan.start-pan.left:N/zoom/2
- left=clamp(railPosition(e)-f,0,N-N/zoom);draw()
+ if(pan.edge==='left'){
+  const start=Math.min(n,pan.right-4410)
+  return browse(start,pan.right-start)
+ }
+ if(pan.edge==='right')return browse(pan.left,Math.max(4410,n-pan.left))
+ const f=pan.start>=pan.left&&pan.start<=pan.right?pan.start-pan.left:N/zoom/2
+ browse(n-f,N/zoom)
 }
 rail.onpointerup=e=>{
  if(!pan)return
@@ -195,7 +225,7 @@ rail.ondblclick=()=>outside(true)
 canvas.ondblclick=e=>{
  const n=sample(e)
  clearTimeout(seekTimer)
- if(focused||!selected()||n<A||n>=B)outside(true)
+ if(!selected()||n<A||n>=B)outside(true)
  else aim()
 }
 $('fit').onclick=()=>focused||!selected()?outside(true):aim()
@@ -344,7 +374,7 @@ async function load(d){
  $('detail').textContent=d.artist||'吉他练习'
  $('tracks').innerHTML='<p>提取吉他后，可独奏、混音或下载六条音轨</p>'
  $('split').disabled=$('reset').disabled=true;$('split').textContent='读取音频…'
- pos=left=0;A=B=null;peaks=[];mix=[];zoom=1
+ browsing=false;pos=left=0;A=B=null;peaks=[];mix=[];zoom=1
  let saved
  try{
   await pcm(0,id);if(id!==token)return
@@ -383,25 +413,52 @@ $('b').onclick=()=>{B=Math.max(Math.round(pos),4410);if(A==null||B-A<4410)A=0;re
 $('speed').oninput=()=>{send({speed:num('speed')/100});setSpeed(num('speed'))}
 $('rate').onclick=()=>{$('speed').value=100;$('speed').oninput()}
 const sample=e=>Math.round(clamp(left+(e.clientX-canvas.getBoundingClientRect().left)/canvas.clientWidth*N/zoom,0,N))
+canvas.oncontextmenu=e=>e.preventDefault()
+function gesture(e){
+ if(e.button===2||e.shiftKey)return 'select'
+ if(!selected())return 'pan'
+ const raw=sample(e),unit=N/zoom/canvas.clientWidth
+ const a=Math.abs(raw-A),b=Math.abs(raw-B)
+ if(Math.min(a,b)<=10*unit)return a<b?'a':'b'
+ const top=!$('assistant').hidden?6:focused?14:48
+ if(raw>A&&raw<B&&Math.abs(e.clientY-canvas.getBoundingClientRect().top-top)<=9)return 'move'
+ return 'pan'
+}
 canvas.onpointerdown=e=>{
- if(!loaded||e.button!==0)return
+ if(!loaded||drag||![0,2].includes(e.button))return
  clearTimeout(seekTimer)
  canvas.setPointerCapture(e.pointerId)
- let raw=sample(e),n=quant(raw),near=x=>x!=null&&Math.abs(x-raw)<N/zoom/canvas.clientWidth*9
- drag={move:!focused&&selected()&&n>A&&n<B&&!near(A)&&!near(B)&&!e.shiftKey,x:e.clientX,start:B!=null&&near(A)?B:A!=null&&near(B)?A:n,n,old:[A,B]}
+ const kind=gesture(e),n=quant(sample(e))
+ drag={kind,x:e.clientX,left,start:kind==='a'?B:kind==='b'?A:n,n,old:[A,B]}
 }
 canvas.onpointermove=e=>{
- if(!drag||Math.abs(e.clientX-drag.x)<3)return
- let n=quant(sample(e))
- if(drag.move){const len=drag.old[1]-drag.old[0];A=clamp(drag.old[0]+n-drag.n,0,N-len);B=A+len;drag.moved=true;draw();return}
- if(Math.abs(n-drag.start)<4410)return
- A=Math.min(n,drag.start);B=Math.max(n,drag.start);drag.moved=true;draw()
+ if(!drag){
+  canvas.style.cursor=({move:'move',a:'ew-resize',b:'ew-resize',select:'crosshair',pan:'grab'})[gesture(e)]
+  return
+ }
+ const delta=e.clientX-drag.x
+ if(!drag.moved&&Math.abs(delta)<4)return
+ drag.moved=true
+ if(drag.kind==='pan'){
+  canvas.style.cursor='grabbing'
+  return browse(drag.left-delta*N/zoom/canvas.clientWidth,N/zoom)
+ }
+ const n=quant(sample(e))
+ if(drag.kind==='move'){
+  const len=drag.old[1]-drag.old[0]
+  A=clamp(drag.old[0]+n-drag.n,0,N-len);B=A+len
+ }else{
+  if(Math.abs(n-drag.start)<4410)return
+  A=Math.min(n,drag.start);B=Math.max(n,drag.start)
+ }
+ drag.changed=true;draw()
 }
 canvas.onpointerup=e=>{
  if(!drag)return
- let d=drag;drag=null
- if(d.moved){if(focused){focused=false;prior=null}region(true,true)}
- else{
+ const d=drag;drag=null
+ canvas.style.cursor='grab'
+ if(d.changed){focused=false;prior=null;region(true,true)}
+ else if(!d.moved&&d.kind!=='select'){
   const n=sample(e)
   const locate=()=>{
    if(loop&&(n<A||n>=B))region(false)
@@ -414,6 +471,11 @@ canvas.onpointerup=e=>{
 canvas.onpointercancel=()=>{if(drag){[A,B]=drag.old;drag=null;draw()}}
 window.onresize=()=>{draw();minis();if(loaded)markers()}
 window.onkeydown=e=>{
+ if(e.key==='Escape'&&loaded&&!document.querySelector('dialog[open],:popover-open')){
+  canvas.onpointercancel()
+  $('clear').click()
+  return
+ }
  if(e.target.matches('input[type=range]')&&e.key.startsWith('Arrow'))return
  if(document.querySelector('dialog[open]')||e.target.matches('input:not([type=range]),textarea,select')||!loaded)return
  if(selected()&&['[',']','{','}'].includes(e.key)){
@@ -542,7 +604,7 @@ function edit(d){
  $('edit').showModal()
 }
 const selected=()=>A!=null&&B!=null&&B>A
-$('star').onclick=()=>selected()?edit(current()):message('请先在波形上拖出选区')
+$('star').onclick=()=>selected()?edit(current()):message('请先右拖或 Shift + 左拖框选')
 $('editForm').onsubmit=e=>{
  e.preventDefault()
  if($('update').checked&&!selected())return message('请先选择片段')

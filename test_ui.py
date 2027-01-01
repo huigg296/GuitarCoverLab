@@ -25,10 +25,10 @@ async function run(){
  const click=id=>$(id).click()
  const wave=$('wave')
  wave.setPointerCapture=()=>{}
- const pointer=(type,k)=>{
+ const pointer=(type,k,extra={})=>{
   const box=wave.getBoundingClientRect()
   const Event=type==='dblclick'?MouseEvent:PointerEvent
-  wave.dispatchEvent(new Event(type,{clientX:box.x+box.width*k,clientY:box.y+30}))
+  wave.dispatchEvent(new Event(type,{clientX:box.x+box.width*k,clientY:box.y+70,...extra}))
  }
  const focused=()=>$('app').classList.contains('focused')
  if(sessionStorage.ui){
@@ -58,7 +58,27 @@ async function run(){
  sessionStorage.ui=localStorage.last
  ok(document.querySelector('[data-mode="1"]').classList.contains('on'),'guitar solo')
  pointer('pointerdown',.2);pointer('pointermove',.6);pointer('pointerup',.6)
- ok($('loop').classList.contains('on')&&!focused(),'drag starts loop only')
+ ok(!$('loop').classList.contains('on')&&!$('ta').value,'left drag does not select')
+ const select=extra=>{
+  pointer('pointerdown',.2,extra);pointer('pointermove',.6);pointer('pointerup',.6,extra)
+  ok($('loop').classList.contains('on')&&!focused(),'drag starts loop only')
+ }
+ select({shiftKey:true})
+ window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))
+ ok(!$('ta').value&&!$('loop').classList.contains('on'),'escape clears loop')
+ select({button:2})
+ const before=[$('ta').value,$('tb').value,$('now').textContent].join()
+ const wheel=new WheelEvent('wheel',{deltaY:-100,clientX:wave.getBoundingClientRect().left+wave.clientWidth*.4,cancelable:true})
+ wave.dispatchEvent(wheel)
+ ok(wheel.defaultPrevented&&before===[$('ta').value,$('tb').value,$('now').textContent].join(),'zoom keeps selection and position')
+ pointer('dblclick',.02)
+ const top={clientY:wave.getBoundingClientRect().y+48}
+ const originalA=+$('ta').value,originalB=+$('tb').value
+ pointer('pointerdown',.4,top);pointer('pointermove',.5,top);pointer('pointerup',.5,top)
+ ok(+$('ta').value>originalA&&Math.abs(+$('tb').value-$('ta').value-(originalB-originalA))<.002,'move by green bar')
+ pointer('pointerdown',.3);pointer('pointermove',.4);pointer('pointerup',.4)
+ ok(Math.abs(+$('ta').value-2*originalA)<.025,'adjust A')
+ select({button:2})
  const position=$('now').textContent
  pointer('pointerdown',.4);pointer('pointerup',.4)
  pointer('pointerdown',.4);pointer('pointerup',.4);pointer('dblclick',.4)

@@ -47,7 +47,7 @@ h1{font-size:clamp(26px,2.6vw,36px);line-height:1.4}
 #channel{background:transparent;border:0;font-size:14px;padding:3px}
 #stage{height:clamp(231px,33.7vh,322px);display:flex;flex-direction:column}
 canvas{display:block;width:100%;touch-action:none}
-#wave{min-height:0;flex:1;cursor:crosshair}
+#wave{min-height:0;flex:1;cursor:grab}
 .info,.transport{display:grid;grid-template-columns:1fr auto 1fr}
 .info{height:42px;color:var(--muted)}
 #now,#length,#rate{font-family:var(--digits);font-variant-numeric:tabular-nums}
