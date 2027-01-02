@@ -1,7 +1,7 @@
 [Setup]
 AppId=GuitarCoverLab.Desktop
 AppName=GuitarCoverLab
-AppVersion=0.6.0
+AppVersion=0.6.1
 AppPublisher=GuitarCoverLab
 DefaultDirName={localappdata}\Programs\GuitarCoverLab
 PrivilegesRequired=lowest
@@ -10,7 +10,7 @@ ArchitecturesAllowed=x64compatible
 SetupIconFile=brand.ico
 UninstallDisplayIcon={app}\GuitarCoverLab.exe
 OutputDir=dist
-OutputBaseFilename=GuitarCoverLab-0.6.0-Setup
+OutputBaseFilename=GuitarCoverLab-0.6.1-Setup
 Compression=lzma/fast
 SolidCompression=yes
 WizardStyle=modern

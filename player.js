@@ -308,7 +308,7 @@ async function check(id){
   return
  }
  if(id!==token)return
- const b=$('split');b.disabled=true;b.hidden=false
+ const b=$('split');b.dataset.running='';b.disabled=true;b.hidden=false
  if(d.status==='ready'){
  song.versions=d.versions
  try{
@@ -346,9 +346,9 @@ async function check(id){
   message(err.message)
  }
  }else if(['idle','error','cancelled'].includes(d.status)){
- b.disabled=false;b.textContent=d.status==='idle'?'提取吉他 · 六轨分离':'分离失败 · 重试'
+ b.disabled=false;b.textContent=d.status!=='error'?'提取吉他 · 六轨分离':'分离失败 · 重试'
  if(d.status==='error')message('请查看本曲缓存目录的 analysis.log')
- }else{b.textContent=d.status;timer=setTimeout(()=>check(id),1200)}
+ }else{b.disabled=false;b.dataset.running='1';b.textContent=d.status+' · 取消';timer=setTimeout(()=>check(id),1200)}
 }
 async function load(d){
  clearTimeout(seekTimer);persist();active=false;stop();downloads?.abort()
@@ -395,7 +395,13 @@ async function load(d){
  active=true;prevSave='';await check(id)
 
 }
-$('split').onclick=async()=>{let id=token;if($('split').textContent==='加载失败 · 重试')return check(id);$('split').disabled=true;try{await api(song.id+'/split','');if(token===id)check(id)}catch(e){if(token===id){$('split').disabled=false;message(e.message)}}}
+$('split').onclick=async()=>{let id=token
+if($('split').dataset.running){
+ if(!confirm('取消本次分轨？原曲和练习记录会保留。'))return
+ try{await api(song.id+'/cancel','')}catch(e){message(e.message)}
+ return
+}
+if($('split').textContent==='加载失败 · 重试')return check(id);$('split').disabled=true;try{await api(song.id+'/split','');if(token===id)check(id)}catch(e){if(token===id){$('split').disabled=false;message(e.message)}}}
 $('reset').onclick=()=>{mixer();setMode(3)}
 $('open').onclick=$('choose').onclick=()=>$('file').click()
 async function upload(f){
@@ -897,10 +903,14 @@ $('records').onclick=()=>openRecords(song.id,{$,api,fmt,toggle,select:(a,b)=>{A=
 
 if(library.length)load(library.find(d=>d.id===localStorage.last)||library[0])
 
-function desktopOptions(){
+async function desktopOptions(){
  const bridge=window.pywebview?.api
  if(!bridge?.locations)return
  $('locations').hidden=false
+ if(bridge.device){
+  $('device').value=await bridge.device()
+  $('device').onchange=()=>bridge.device($('device').value)
+ }
  const display=async()=>{$('paths').textContent=await bridge.locations()}
  display()
  for(const name of ['libraryPath','stemsPath','migrate'])$(name).onclick=async()=>{

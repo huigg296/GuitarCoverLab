@@ -113,7 +113,12 @@ def monitor(p,done):
             except ValueError:pass
             return
 
-def separate(p):
+def device(value=None):
+    value=value or os.getenv('GCL_DEVICE') or settings.get('device','auto')
+    if value not in ('auto','cpu','cuda'):raise ValueError('Choose auto, cpu or cuda')
+    return value
+
+def separate(p,choice=None):
     handle=reserve(p)
     if handle is None:
         states.pop(p.name,None)
@@ -123,37 +128,43 @@ def separate(p):
         for name in ('.cancel','.cancelled','.failed'):
             (p/name).unlink(missing_ok=True)
         threading.Thread(target=monitor,args=(p,done),daemon=True).start()
-        _separate(p)
+        _separate(p,choice)
         if p.name in states:(p/('.cancelled' if states[p.name]=='cancelled' else '.failed')).touch()
     finally:
         done.set()
         handle.close()
         states.pop(p.name,None)
 
-def start_and_wait(p):
+def start_and_wait(p,choice=None):
     if info(p)['status'] in ('idle','error','cancelled'):
         if not valid_environment(ENV):raise ValueError('Configure the local separation runtime first')
-        separate(p)
+        separate(p,choice)
     return info(p)
 
-def _separate(p):
+def _separate(p,choice):
     try:
         with lock:
             if p.name in cancelled:raise RuntimeError
             states[p.name]='分离中'
         with (p/'analysis.log').open('w',encoding='utf8') as log:
-            proc=subprocess.Popen([str(ENV/'Runtime'/'Scripts'/'python.exe'),'-u',str(ROOT/'worker.py'),str(p),str(ENV)],creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding='utf8',errors='replace',env={k:v for k,v in dict(os.environ,PYTHONUTF8='1').items() if not k.startswith('_PYI')})
+            proc=subprocess.Popen([str(ENV/'Runtime'/'Scripts'/'python.exe'),'-u',str(ROOT/'worker.py'),str(p),str(ENV)],creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding='utf8',errors='replace',env={k:v for k,v in dict(os.environ,PYTHONUTF8='1',GCL_DEVICE=device(choice)).items() if not k.startswith('_PYI')})
             with lock:
                 processes[p.name]=proc
                 if p.name in cancelled and proc.poll() is None:proc.terminate()
             total=0
+            label="分离中"
             for line in proc.stdout:
                 log.write(line)
+                if line.startswith('Device:'):
+                    label='分离中 · '+line.split()[-1].upper()
+                    states[p.name]=label
                 match=re.search(r'(time for this track|time remaining): ([\d.]+)',line)
                 if match:
                     t=float(match[2])
-                    if 'remaining' in match[1] and total: states[p.name]=f'分离中 {min(99,max(1,int(100*(1-t/total))))}%'
-                    else: total=t
+                    if 'remaining' not in match[1]:total=t
+                    percent=min(99,max(1,round(100*(1-t/total)))) if total else 1
+                    eta=f'约 {round(t/60)} 分钟' if t>=90 else f'约 {int(t)} 秒'
+                    states[p.name]=f'{label} {percent}% · {eta}' if t else label+' · 收尾中'
             if proc.wait(): raise RuntimeError
         with lock:
             if p.name in cancelled:raise RuntimeError
@@ -237,13 +248,14 @@ def track_path(library,song,track):
     if not p.is_file():raise ValueError('声部尚未生成')
     return p
 
-def start_split(p):
+def start_split(p,choice=None):
+    choice=device(choice)
     with lock:
         if info(p)['status'] in ('idle','error','cancelled'):
             if not valid_environment(ENV):
-                raise ValueError('请在曲库中配置分轨目录，需要 Runtime、Models 和 NVIDIA CUDA 显卡')
+                raise ValueError('请在曲库中配置分轨目录，需要 Runtime 和 Models')
             states[p.name]='排队中'
-            pool.submit(separate,p)
+            pool.submit(separate,p,choice)
     return info(p)
 
 def gpu():

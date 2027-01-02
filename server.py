@@ -34,7 +34,7 @@ class Handler(BaseHTTPRequestHandler):
             if not core.secrets.compare_digest(self.headers.get('X-GCL-Key',''),sessions.token):
                 return self.send_error(403)
             if url=='/v1/info':
-                return self.reply(dict(version='0.6.0',library=str(DATA),sessions=sessions.active()))
+                return self.reply(dict(version='0.6.1',library=str(DATA),sessions=sessions.active()))
             if url=='/v1/jobs' and not post:
                 return self.reply([{'id':d['id'],'status':d['status']} for d in core.songs(DATA) if d['status']!='idle'])
             if not post and re.fullmatch('/v1/job/[a-f0-9]{64}',url):
@@ -49,7 +49,7 @@ class Handler(BaseHTTPRequestHandler):
                 core.track_path(DATA,d['song'],'Original')
                 p=DATA/d['song']
                 if d['op']=='cancel':return self.reply(core.stop_job(p))
-                if d['op']=='split':return self.reply(core.start_split(p))
+                if d['op']=='split':return self.reply(core.start_split(p,d.get('device')))
                 if d['op']=='library':
                     if d['change']['op']=='remove' and any(s['song']==p.name for s in sessions.active()):
                         raise ValueError('Close song before removal')
@@ -112,6 +112,7 @@ class Handler(BaseHTTPRequestHandler):
                         shutil.rmtree(p)
                 return self.reply({})
             if m[2]=='state':return self.reply(practice.read(p))
+            if m[2]=='cancel' and post:return self.reply(core.stop_job(p))
             if m[2]=='split' and post:return self.reply(core.start_split(p))
             if m[2]=='status':return self.reply(info(p))
             if m[2] in [k+'.wav' for k in ['Original']+tracks] and (p/m[2]).is_file():return self.reply(p/m[2],'audio/wav')
@@ -132,7 +133,7 @@ if __name__=='__main__':
         with urllib.request.urlopen(URL+'/library',timeout=3) as r:
             if not isinstance(json.load(r),list):raise
         webbrowser.open(URL);sys.exit()
-    print('GuitarCoverLab v0.6.0',URL,flush=True)
+    print('GuitarCoverLab v0.6.1',URL,flush=True)
     if '--silent' not in sys.argv:webbrowser.open(URL)
     discovery=core.HOME/'instance.json'
     discovery.write_text(json.dumps(dict(url=URL,pid=core.os.getpid(),key=sessions.token)),encoding='utf8')

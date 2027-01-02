@@ -3,7 +3,7 @@ import argparse, json, os, re, subprocess, sys, time, urllib.request, urllib.err
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION='0.6.0'
+VERSION='0.6.1'
 FROZEN=getattr(sys,'frozen',False)
 ROOT=Path(sys.executable if FROZEN else __file__).resolve().parent
 if FROZEN:
@@ -268,7 +268,7 @@ def run(a):
     if cmd=='schema':return dict(commands=commands,options=parser.format_help(),sampleRate=SEC)
     if cmd=='doctor':
         return dict(version=VERSION,home=str(core.HOME),library=str(core.DATA),stems=str(core.ENV),
-                    gpu=core.gpu(),configured=core.valid_environment(core.ENV),
+                    gpu=core.gpu(),device=core.device(),configured=core.valid_environment(core.ENV),
                     ffmpeg=core.shutil.which('ffmpeg'),ffprobe=core.shutil.which('ffprobe'),endpoint=bool(endpoint()))
     if cmd=='open' and a.dry_run:return {'open':a.song or 'desktop'}
     ctx=Context(a)
@@ -323,14 +323,14 @@ def run(a):
             require(a.song,'Pass --song for an offline job')
 
             if a.wait:
-                result=core.start_and_wait(p)
+                result=core.start_and_wait(p,a.device)
                 if result['status'] in ('ready','error','cancelled'):return result
                 op='wait'
             elif core.info(p)['status'] not in ('idle','error','cancelled'):return core.info(p)
             if op=='start':
                 require(core.valid_environment(core.ENV),'Configure the local separation runtime first')
                 command=[sys.executable]+([] if FROZEN else [str(ROOT/'gcl.py')])
-                env=dict(os.environ,PYINSTALLER_RESET_ENVIRONMENT='1')
+                env=dict(os.environ,PYINSTALLER_RESET_ENVIRONMENT='1',GCL_DEVICE=core.device(a.device))
                 proc=subprocess.Popen(command+['separate','--song',p.name,'--wait'],env=env,
                     creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -342,7 +342,7 @@ def run(a):
         if op in ('start','cancel'):
             if a.dry_run:return dict(song=p.name,action=op)
             require(ctx.d,'No job service')
-            result=rpc(ctx.d,'write',dict(song=p.name,op='split' if op=='start' else 'cancel'))
+            result=rpc(ctx.d,'write',dict(song=p.name,device=a.device,op='split' if op=='start' else 'cancel'))
             ctx.refresh(p)
             if not a.wait:return result
         deadline=time.monotonic()+a.timeout
@@ -374,6 +374,7 @@ class Parser(argparse.ArgumentParser):
 
 parser=Parser(prog='gcl',description='GuitarCoverLab 0.6 • local music tools. JSON by default. Time in seconds or mm:ss.sss.',
               epilog='\n'.join('  '+k+' '+v for k,v in commands.items()),formatter_class=argparse.RawDescriptionHelpFormatter,allow_abbrev=False)
+parser.add_argument('--device',choices=['auto','cuda','cpu'])
 parser.add_argument('command',choices=commands)
 for key in ('operation','value','extra'):parser.add_argument(key,nargs='?')
 for flag,helptext in {
@@ -405,7 +406,7 @@ def validate(a):
     if pair==('library','import'):allowed.add('--keep-source')
     if pair==('metronome','count-in'):allowed.add('--repeat')
     if pair==('practice','ramp'):allowed.update(['--step','--every','--target'])
-    if a.command=='separate' and a.operation in (None,'start'):allowed.add('--wait')
+    if a.command=='separate' and a.operation in (None,'start'):allowed.update(['--wait','--device'])
     if pair==('jobs','wait'):allowed.add('--timeout')
     for token in sys.argv[1:]:
         if token.startswith('--'):require(token.split('=')[0] in allowed,'Unsupported option '+token.split('=')[0],'usage')

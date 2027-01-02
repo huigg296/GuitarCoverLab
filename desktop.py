@@ -18,10 +18,15 @@ if getattr(sys,'frozen',False):
     # External programs must use their own DLLs, not the bundled Python DLLs.
 TITLE='GuitarCoverLab' if not TEST else 'GuitarCoverLab · validation'
 class Preferences:
+    def device(self,value=None):
+        import core
+        if value:core.save_settings(device=core.device(value))
+        return core.device()
+
     def locations(self):
         import core
         gpu=core.gpu() or '未检测到 NVIDIA 驱动'
-        return f'曲库  {core.DATA}\n分轨  {core.ENV}\nGPU  {gpu}\n切换目录后请重启。分轨需要 NVIDIA CUDA 显卡。'
+        return f'曲库  {core.DATA}\n分轨  {core.ENV}\nGPU  {gpu}\n切换目录后请重启。无 CUDA 时自动使用 CPU。'
 
     def choose(self,action):
         import core,webview
