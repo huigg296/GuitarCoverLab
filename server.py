@@ -1,8 +1,9 @@
 from pathlib import Path
-import core, practice, json, re, shutil, webbrowser, sys
+import bridge, core, practice, json, re, shutil, webbrowser, sys
 from core import ROOT, DATA, PORT, URL, lock, info, set_art, tracks, metadata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sessions=core.Sessions()
+mail=bridge.Mailbox()
 
 class Handler(BaseHTTPRequestHandler):
     def body(self):
@@ -29,13 +30,44 @@ class Handler(BaseHTTPRequestHandler):
         url=self.path.split('?')[0]
         if url=='/upload' and post:return self.reply(core.upload(self,DATA))
         if url=='/library':return self.reply(core.songs(DATA))
-        if url in ('/v1/sessions','/v1/clips'):
+        if url.startswith('/v1/'):
             if not core.secrets.compare_digest(self.headers.get('X-GCL-Key',''),sessions.token):
                 return self.send_error(403)
+            if url=='/v1/info':
+                return self.reply(dict(version='0.6.0',library=str(DATA),sessions=sessions.active()))
+            if url=='/v1/jobs' and not post:
+                return self.reply([{'id':d['id'],'status':d['status']} for d in core.songs(DATA) if d['status']!='idle'])
+            if not post and re.fullmatch('/v1/job/[a-f0-9]{64}',url):
+                return self.reply(info(DATA/url.split('/')[-1]))
+            if url=='/v1/control' and post:
+                d=self.body()
+                target=next((s for s in sessions.active() if s['client']==d['client']),None)
+                if not target or target['song']!=d['song']:raise ValueError('Player changed')
+                return self.reply(mail.send(d['client'],d['song'],d['action']))
+            if url=='/v1/write' and post:
+                d=self.body()
+                core.track_path(DATA,d['song'],'Original')
+                p=DATA/d['song']
+                if d['op']=='cancel':return self.reply(core.stop_job(p))
+                if d['op']=='split':return self.reply(core.start_split(p))
+                if d['op']=='library':
+                    if d['change']['op']=='remove' and any(s['song']==p.name for s in sessions.active()):
+                        raise ValueError('Close song before removal')
+                    return self.reply(bridge.library_edit(p,d['change']))
+                if d['op']=='clip':return self.reply(bridge.edit_clip(p,d['change']))
             if url=='/v1/sessions' and not post:return self.reply(sessions.active())
             if url=='/v1/clips' and post:return self.reply(core.append_clip(DATA,self.body()))
             return self.send_error(405)
-        if url=='/heartbeat' and post:return self.reply(sessions.report(DATA,self.body()))
+        if url=='/heartbeat' and post:
+            data=self.body()
+            result=sessions.report(DATA,data)
+            if not data.get('closed'):result['command']=mail.poll(data['client'])
+            return self.reply(result)
+        if url=='/ack' and post:
+            data=self.body()
+            sessions.report(DATA,data['state'])
+            mail.acknowledge(data)
+            return self.reply({})
         if url=='/logo.svg' and not post:return self.reply(ROOT/'logo.svg','image/svg+xml')
         if url in ['/','/player.js','/engine.js','/style.css','/session.js','/records.js','/audio-cache.js','/waveform.js']:
             return self.reply(ROOT/(url[1:] or 'index.html'),('text/html' if url=='/' else 'text/css' if url.endswith('css') else 'text/javascript')+'; charset=utf-8')
@@ -75,7 +107,7 @@ class Handler(BaseHTTPRequestHandler):
                         meta.with_suffix('.tmp').write_text(json.dumps(v),encoding='utf8')
                         meta.with_suffix('.tmp').replace(meta)
                     else:
-                        if info(p)['status'] not in ('ready','idle','error') or p.resolve()!=DATA.resolve()/p.name or not (p/'Original.wav').is_file() or d.get('id')!=p.name:raise ValueError('无法移除正在处理的歌曲')
+                        if info(p)['status'] not in ('ready','idle','error','cancelled') or p.resolve()!=DATA.resolve()/p.name or not (p/'Original.wav').is_file() or d.get('id')!=p.name:raise ValueError('无法移除正在处理的歌曲')
                         practice.state(p,{})
                         shutil.rmtree(p)
                 return self.reply({})
@@ -100,7 +132,7 @@ if __name__=='__main__':
         with urllib.request.urlopen(URL+'/library',timeout=3) as r:
             if not isinstance(json.load(r),list):raise
         webbrowser.open(URL);sys.exit()
-    print('GuitarCoverLab v0.5.0',URL,flush=True)
+    print('GuitarCoverLab v0.6.0',URL,flush=True)
     if '--silent' not in sys.argv:webbrowser.open(URL)
     discovery=core.HOME/'instance.json'
     discovery.write_text(json.dumps(dict(url=URL,pid=core.os.getpid(),key=sessions.token)),encoding='utf8')

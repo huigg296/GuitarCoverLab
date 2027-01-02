@@ -22,6 +22,17 @@ tracks=['Guitar','Vocals','Bass','Drums','Piano','Other']
 pool=ThreadPoolExecutor(1)
 lock=threading.RLock()
 states={}
+processes={}
+cancelled=set()
+
+def cancel_split(key):
+    with lock:
+        if key not in states or states[key] in ('error','cancelled'):raise ValueError('No running job')
+        cancelled.add(key)
+        proc=processes.get(key)
+        if proc and proc.poll() is None:proc.terminate()
+        return {'song':key,'cancelRequested':True}
+
 
 @lru_cache(maxsize=512)
 def artist_of(path, revision):
@@ -65,13 +76,76 @@ def info(p):
     d['size']=sum(st.st_size for st in stats.values())
     d['versions']={k:f'{st.st_mtime_ns}-{st.st_size}' for k,st in stats.items()}
     complete=(p/'complete').exists() and all(name in stats for name in tracks)
-    return dict(d,id=p.name,status='ready' if complete else states.get(p.name,'idle'))
+    return dict(d,id=p.name,status='ready' if complete else job_status(p))
+
+def reserve(p):
+    """Windows releases the file lock even if a process exits unexpectedly."""
+    import msvcrt
+    handle=(p/'.splitting').open('a+b')
+    try:
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(),msvcrt.LK_NBLCK,1)
+        return handle
+    except OSError:
+        handle.close()
+        return None
+
+def job_status(p):
+    if p.name in states:return states[p.name]
+    if (p/'.splitting').exists():
+        handle=reserve(p)
+        if handle is None:return '分离中'
+        handle.close()
+    if (p/'.cancelled').exists():return 'cancelled'
+    if (p/'.failed').exists():return 'error'
+    return 'idle'
+
+def stop_job(p):
+    if p.name in states:return cancel_split(p.name)
+    if job_status(p)!='分离中':raise ValueError('No running job')
+    (p/'.cancel').touch()
+    return dict(song=p.name,cancelRequested=True)
+
+def monitor(p,done):
+    while not done.wait(.25):
+        if (p/'.cancel').exists():
+            try:cancel_split(p.name)
+            except ValueError:pass
+            return
 
 def separate(p):
+    handle=reserve(p)
+    if handle is None:
+        states.pop(p.name,None)
+        return
+    done=threading.Event()
     try:
-        states[p.name]='分离中'
+        for name in ('.cancel','.cancelled','.failed'):
+            (p/name).unlink(missing_ok=True)
+        threading.Thread(target=monitor,args=(p,done),daemon=True).start()
+        _separate(p)
+        if p.name in states:(p/('.cancelled' if states[p.name]=='cancelled' else '.failed')).touch()
+    finally:
+        done.set()
+        handle.close()
+        states.pop(p.name,None)
+
+def start_and_wait(p):
+    if info(p)['status'] in ('idle','error','cancelled'):
+        if not valid_environment(ENV):raise ValueError('Configure the local separation runtime first')
+        separate(p)
+    return info(p)
+
+def _separate(p):
+    try:
+        with lock:
+            if p.name in cancelled:raise RuntimeError
+            states[p.name]='分离中'
         with (p/'analysis.log').open('w',encoding='utf8') as log:
-            proc=subprocess.Popen([str(ENV/'Runtime'/'Scripts'/'python.exe'),'-u',str(ROOT/'worker.py'),str(p),str(ENV)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding='utf8',errors='replace',env={k:v for k,v in dict(os.environ,PYTHONUTF8='1').items() if not k.startswith('_PYI')})
+            proc=subprocess.Popen([str(ENV/'Runtime'/'Scripts'/'python.exe'),'-u',str(ROOT/'worker.py'),str(p),str(ENV)],creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding='utf8',errors='replace',env={k:v for k,v in dict(os.environ,PYTHONUTF8='1').items() if not k.startswith('_PYI')})
+            with lock:
+                processes[p.name]=proc
+                if p.name in cancelled and proc.poll() is None:proc.terminate()
             total=0
             for line in proc.stdout:
                 log.write(line)
@@ -81,10 +155,16 @@ def separate(p):
                     if 'remaining' in match[1] and total: states[p.name]=f'分离中 {min(99,max(1,int(100*(1-t/total))))}%'
                     else: total=t
             if proc.wait(): raise RuntimeError
-        (p/'complete').touch()
-        states.pop(p.name,None)
+        with lock:
+            if p.name in cancelled:raise RuntimeError
+            (p/'complete').touch()
+            states.pop(p.name,None)
     except Exception:
-        states[p.name]='error'
+        with lock:states[p.name]='cancelled' if p.name in cancelled else 'error'
+    finally:
+        with lock:
+            processes.pop(p.name,None)
+            cancelled.discard(p.name)
 
 def metadata(src,folder):
     tags={}
@@ -125,7 +205,9 @@ def upload(r,library):
                 size-=len(b)
                 h.update(b); f.write(b)
         p=library/h.hexdigest()
+        keep=r.headers.get('X-Keep-Source')=='1'
         if p.exists():
+            if keep and not (p/'source.bin').exists():src.replace(p/'source.bin');src=p/'source.bin'
             if not (p/'cover.webp').exists():metadata(src,p)
             return info(p)
         out=Path(tmp)/'Original.wav'
@@ -136,7 +218,8 @@ def upload(r,library):
         tags=metadata(src,Path(tmp))
         artist=tags.get('artist','')[:120]
         name=tags.get('title','')[:120] or name
-        src.unlink()
+        if keep:src.rename(Path(tmp)/'source.bin')
+        else:src.unlink()
         (Path(tmp)/'meta.json').write_text(json.dumps(dict(title=name,artist=artist,duration=dur,created=time.time())),encoding='utf8')
         with lock:
             if not p.exists():Path(tmp).rename(p)
@@ -156,7 +239,7 @@ def track_path(library,song,track):
 
 def start_split(p):
     with lock:
-        if info(p)['status'] in ('idle','error'):
+        if info(p)['status'] in ('idle','error','cancelled'):
             if not valid_environment(ENV):
                 raise ValueError('请在曲库中配置分轨目录，需要 Runtime、Models 和 NVIDIA CUDA 显卡')
             states[p.name]='排队中'
@@ -192,6 +275,10 @@ class Sessions:
                 self.live.pop(client,None)
                 return {}
             song=data['song']
+            if song is None:
+                self.active()
+                self.live[client]=(time.monotonic(),data)
+                return {}
             if not re.fullmatch('[a-f0-9]{64}',song):raise ValueError('无效歌曲')
             self.active()
             self.live[client]=(time.monotonic(),data)
@@ -256,7 +343,7 @@ def migrate(source,library):
             staging=Path(tmp)/'song'
             staging.mkdir()
             for f in old.iterdir():
-                if f.name in ('meta.json','complete','cover.webp','custom.webp','assistant.json','legacy-state.json') or f.name in [k+'.wav' for k in ['Original']+tracks]:
+                if f.name in ('meta.json','complete','cover.webp','custom.webp','assistant.json','legacy-state.json','source.bin') or f.name in [k+'.wav' for k in ['Original']+tracks]:
                     if f.resolve().parent==old.resolve():shutil.copy2(f,staging/f.name)
             with lock:
                 if dest.exists():continue

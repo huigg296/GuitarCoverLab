@@ -1,4 +1,4 @@
-# GuitarCoverLab v0.5.0
+# GuitarCoverLab v0.6.0
 
 [产品原则](PRODUCT.md) · [架构与现状](ARCHITECTURE.md) · [后续方向](ROADMAP.md)
 
@@ -11,6 +11,23 @@ Windows x64 本地吉他练习工具。安装后从开始菜单打开 GuitarCove
 - 升级 v0.4 时先退出旧播放器，使用「复制旧曲库」选择旧版 data 文件夹。它会复制歌曲、分轨、封面、练习记录和旧谱例，跳过已存在的歌曲。请预留足够空间。重启后在曲库检查结果。请勿让两代程序直接共用同一曲库。
 - 六轨分离需要另备兼容的 Stem Separation 环境。点击「选择分轨环境」，选择包含 Runtime 和 Models 的可信文件夹并重启。程序会执行其中的 Runtime/Scripts/python.exe。安装包不含 CUDA、分轨模型或 Python 分轨环境。普通播放、导出及已分好轨的音频不依赖它们。
 - 备份请在退出程序后复制整个曲库。默认曲库为 %LOCALAPPDATA%/GuitarCoverLab/Library。程序升级和卸载保留曲库与个人设置。
+
+## 让外部 Agent 使用播放器
+
+安装目录中有 gcl.exe 和 [Skill](skills/guitarcoverlab/SKILL.md)。可直接把 Skill 路径交给支持读文件的 Agent，或按宿主要求复制整个 guitarcoverlab 目录。安装器注册当前用户的 App Paths，保留现有 PATH 和 Agent 配置。使用源码时把下方的 .\gcl.exe 换成 python gcl.py。
+
+例如，手动选好一段，打开程序所在文件夹的 PowerShell。先读状态，再导出已分离的吉他声部。最后一条命令会新增一条可编辑的收藏。
+
+```powershell
+.\gcl.exe status
+.\gcl.exe audio extract --track guitar --selection
+.\gcl.exe clips create --selection --speed 75 --name "练收音" --note "最后一拍一起停"
+```
+
+- 也可直接告诉 Agent「听听我选的这段，比较前后两次吉他，先别改播放。确认后把值得练的地方存进我的片段」。音频能否送入模型由宿主决定。向外部模型提供私人录音前请确认数据处理方式。
+- 用 `gcl schema` 查看命令，`gcl doctor` 检查运行环境。详见[音频](skills/guitarcoverlab/references/audio.md)和[练习](skills/guitarcoverlab/references/practice.md)。运行时优先用 --song 和 --session 锁定目标。无窗口时用 library list 找 ID，取材和写收藏都可离线进行。播放和使用当前选区需要活动窗口。
+- 默认只保留工作 WAV。CLI 导入加 --keep-source 额外保存原始文件。导出默认为用户数据目录下的 Exports，需要自行清理。CLI 移除歌曲需 --song 和 --yes，会移至曲库 Removed 子目录并保留练习备份。此规则仅适用于 CLI。
+- 升级前关闭 v0.5 并备份曲库。v0.6 使用同一安装位置和数据格式，避免同时使用两个版本。安装包仍为本机测试构建。
 
 ## 练习
 「练习设置」里可实时调整乐曲和节拍音量。乐曲音量控制原曲、吉他、伴奏和混音的监听，不影响节拍、预备拍和 WAV 导出。节拍不够清楚时可把乐曲调至 50%。
@@ -37,7 +54,7 @@ Windows x64 本地吉他练习工具。安装后从开始菜单打开 GuitarCove
 
 ## 谱例与笔记
 
-已有记录的歌曲在播放区显示「谱例与笔记」。可定位对应选段、查看参考指法、试听起音。旧记录只读，不联网调用模型。外部 Agent 的 CLI 计划在 v0.6 实现。
+已有记录的歌曲在播放区显示「谱例与笔记」。可定位对应选段、查看参考指法、试听起音。旧记录只读，不联网调用模型。
 
 ## 浏览器音频缓存
 首次播放会在当前浏览器的 IndexedDB 中保存无损音轨。使用相同网址和浏览器配置再次访问时，仍需连接服务器读取曲库和记录。音轨按歌曲 ID、声部、修改时间和字节数复用，最多 2 GiB，优先移除最久未用的文件。浏览器可能提前回收空间。存储受限时仍能在线播放。

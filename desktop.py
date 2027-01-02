@@ -80,6 +80,7 @@ def main():
         raise
     threading.Thread(target=http.serve_forever,daemon=True).start()
     webview.settings['ALLOW_DOWNLOADS']=True
+    os.environ.setdefault('WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS','--autoplay-policy=no-user-gesture-required')
     size=core.settings.get('size',[1180,790])
     user=ctypes.windll.user32
     w=min(size[0],user.GetSystemMetrics(0)-40)
@@ -95,7 +96,7 @@ def main():
     def move(x,y):
         if x>=0 and y>=0:bounds['point']=[x,y]
     def closing():
-        if any(s not in ('error','ready','idle') for s in list(core.states.values())):
+        if any(s not in ('error','ready','idle','cancelled') for s in list(core.states.values())):
             ctypes.windll.user32.MessageBoxW(0,'分轨仍在进行，请在完成后退出。',TITLE,64)
             return False
     window.events.resized+=resize

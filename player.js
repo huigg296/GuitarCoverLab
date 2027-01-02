@@ -345,7 +345,7 @@ async function check(id){
   b.disabled=false;b.textContent='加载失败 · 重试'
   message(err.message)
  }
- }else if(['idle','error'].includes(d.status)){
+ }else if(['idle','error','cancelled'].includes(d.status)){
  b.disabled=false;b.textContent=d.status==='idle'?'提取吉他 · 六轨分离':'分离失败 · 重试'
  if(d.status==='error')message('请查看本曲缓存目录的 analysis.log')
  }else{b.textContent=d.status;timer=setTimeout(()=>check(id),1200)}
@@ -594,28 +594,98 @@ let session
 const client=crypto.randomUUID()
 function syncParts(remote){
  if(session.pending||session.blocked||remote.revision<=session.revision)return
- // Only absorb additions when all previously known clips are unchanged.
- const same=session.base.every((clip,i)=>JSON.stringify(clip)===JSON.stringify(remote.parts[i]))
- if(!same){
-  session.blocked=true
-  message('其他窗口已修改片段，已暂停保存。请重新打开歌曲')
-  return
- }
- const additions=remote.parts.slice(session.base.length)
+ if(editing&&$('edit').open)return
+ if(JSON.stringify(parts)!==JSON.stringify(session.base)){
+  // Allow strictly additive concurrent edits. Never silently replace local changes.
+  if(!session.base.every((c,i)=>JSON.stringify(c)===JSON.stringify(remote.parts[i]))){
+   session.blocked=true
+   message('片段存在编辑冲突，已暂停保存。请重新载入歌曲')
+   return
+  }
+  parts.push(...remote.parts.slice(session.base.length))
+ }else parts=structuredClone(remote.parts)
  session.revision=remote.revision
  session.base=structuredClone(remote.parts)
- if(additions.length){parts.push(...additions);showParts();draw()}
+ showParts();draw()
 }
+function currentState(){
+ if(!active||!session)return {client,song:null}
+ return {client,song:song.id,revision:session.revision,position:Math.round(pos),a:A,b:B,
+  play,loop,mode,speed:num('speed')/100,channel:$('channel').value,settings:snapshot(),levels,ready,focused}
+}
+async function command(msg){
+ const a=msg.action
+ if(msg.song!==currentState().song||msg.client!==client)throw Error('Song changed')
+ if(a.op==='open'){
+  const target=(await api('library')).find(d=>d.id===a.id)
+  if(!target||msg.song!==currentState().song)throw Error('Song changed')
+  await load(target)
+  if(!active||song.id!==a.id)throw Error('Load failed')
+  return
+ }
+ if(!active||session.blocked||drag||$('edit').open)throw Error('Player busy')
+ if(a.op==='refresh'){
+  const id=song.id
+  const d=await api(id+'/status')
+  if(!active||id!==song.id)throw Error('Song changed')
+  song.title=d.title;updateTitle()
+  if(!ready){clearTimeout(timer);check(token)}
+ }else if(a.op==='play'){
+  await ctx.resume()
+  if(!active||msg.song!==song.id)throw Error('Song changed')
+  toggle(true)
+ }else if(a.op==='pause')toggle(false)
+ else if(a.op==='seek'){
+  if(loop&&(a.n<A||a.n>=B))region(false)
+  seek(a.n)
+ }else if(a.op==='range'){
+  focused=false;prior=null;A=a.a;B=a.b;region(a.loop,true)
+ }else if(a.op==='loop')region(a.value)
+ else if(a.op==='view'){
+  if(a.value==='focus'&&!selected())throw Error('No selection')
+  a.value==='focus'?aim():outside(true)
+ }else if(a.op==='clip'){
+  const clip=parts.find(d=>d.id===a.id)
+  if(!clip)throw Error('Clip unavailable')
+  recall(clip)
+ }else if(a.op==='mode'){
+  if(a.mode!==0&&!ready)throw Error('Stems not loaded')
+  setMode(a.mode);desiredMode=a.mode
+ }else if(a.op==='mix'){
+  if(!ready)throw Error('Stems not loaded')
+  const next=structuredClone(mix)
+  if(a.reset)next.forEach(t=>Object.assign(t,{s:false,m:false,v:1}))
+  else Object.assign(next[a.index],a.change)
+  restoreMix({mix:next});setMode(3)
+ }else if(a.op==='settings'){
+  const values=a.values
+  restore(values)
+  if('speed' in values)$('speed').oninput()
+  if('metro' in values)metro=values.metro
+  if('offset' in values)offset=values.offset
+  if('meter' in values||'bpm' in values||'offset' in values||values.metro||values.bars)hasGrid=true
+  balance();opts()
+ }else throw Error('Unknown action')
+}
+let reporting=false
 async function heartbeat(){
- if(!active||!session||session.busy||session.blocked)return
- const s=session
- s.busy=true
+ if(reporting||(!active&&song))return
+ reporting=true
  try{
-  const remote=await api('heartbeat',JSON.stringify({client,song:song.id,revision:s.revision,
-   position:Math.round(pos),a:A,b:B,play,loop,mode,speed:num('speed')/100,channel:$('channel').value}))
+  const s=session
+  const remote=await api('heartbeat',JSON.stringify(currentState()))
   if(active&&s===session&&remote.parts)syncParts(remote)
- }catch{/* retry on next heartbeat */}finally{s.busy=false}
+  const msg=remote.command
+  if(msg){
+   let result={}
+   try{await command(msg);result=currentState()}
+   catch(e){result.error=e.message}
+   await api('ack',JSON.stringify({client,id:msg.id,result,state:currentState()}))
+  }
+ }catch{/* retry on next heartbeat */}finally{reporting=false}
 }
+setInterval(heartbeat,450)
+window.addEventListener('pagehide',()=>fetch('/heartbeat',{method:'POST',headers:{'X-GuitarCoverLab':'1'},body:JSON.stringify({client,closed:true}),keepalive:true}))
 async function persist(exit=false){
  if(!active||!song||!loaded||!session||session.blocked)return
  const s=session
@@ -638,8 +708,6 @@ async function persist(exit=false){
   if(s===session&&s.again){s.again=false;setTimeout(()=>persist(),100)}
  }
 }
-setInterval(heartbeat,900)
-window.addEventListener('pagehide',()=>fetch('/heartbeat',{method:'POST',headers:{'X-GuitarCoverLab':'1'},body:JSON.stringify({client,closed:true}),keepalive:true}))
 function restoreMix(d){
   mixer()
   document.querySelectorAll('.row').forEach((row,i)=>{
@@ -659,7 +727,7 @@ function apply(d,clip=false){
  if(!clip){focused=!!d.focused;chosenId=d.chosenId||null}
  A=d.A??null;B=d.B??null
  pendingMix=structuredClone(d.mix||[])
- const wanted=pendingMix.length?d.mode??1:1
+ const wanted=d.mode??1
  if(ready)restoreMix(d)
  else if(guitarLoaded&&pendingMix.length)mix=structuredClone(pendingMix)
  setMode(ready?wanted:guitarLoaded&&wanted!==0?1:0)

@@ -11,7 +11,13 @@ cmd=[sys.executable,'-m','PyInstaller','-y','--noconsole','--onedir','--noupx','
 for name in ('index.html','logo.svg','style.css','audio-cache.js','engine.js','player.js','records.js','waveform.js','session.js','worker.py'):
     cmd+=['--add-data',name+os.pathsep+'.']
 subprocess.run(cmd+['desktop.py'],check=True)
-tools=Path('dist/GuitarCoverLab/_internal/tools')
+# Keep one copy of the Python runtime and shared modules.
+subprocess.run([sys.executable,'-m','PyInstaller','-y','--console','--onedir','--noupx',
+                '--name','gcl','--icon','brand.ico','gcl.py'],check=True)
+dest=Path('dist/GuitarCoverLab')
+shutil.copytree('dist/gcl',dest,dirs_exist_ok=True)
+shutil.copytree('skills',dest/'skills',dirs_exist_ok=True)
+tools=dest/'_internal/tools'
 tools.mkdir(exist_ok=True)
 for file in ('ffmpeg','ffprobe'):
     src=Path(shutil.which(file))

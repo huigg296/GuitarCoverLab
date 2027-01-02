@@ -1,7 +1,7 @@
 [Setup]
 AppId=GuitarCoverLab.Desktop
 AppName=GuitarCoverLab
-AppVersion=0.5.0
+AppVersion=0.6.0
 AppPublisher=GuitarCoverLab
 DefaultDirName={localappdata}\Programs\GuitarCoverLab
 PrivilegesRequired=lowest
@@ -10,7 +10,7 @@ ArchitecturesAllowed=x64compatible
 SetupIconFile=brand.ico
 UninstallDisplayIcon={app}\GuitarCoverLab.exe
 OutputDir=dist
-OutputBaseFilename=GuitarCoverLab-0.5.0-Setup
+OutputBaseFilename=GuitarCoverLab-0.6.0-Setup
 Compression=lzma/fast
 SolidCompression=yes
 WizardStyle=modern
@@ -18,6 +18,8 @@ CloseApplications=yes
 RestartApplications=no
 [Files]
 Source: "dist\GuitarCoverLab\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\gcl.exe"; ValueType: string; ValueName: ""; ValueData: "{app}\gcl.exe"; Flags: uninsdeletekey
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 [Icons]
